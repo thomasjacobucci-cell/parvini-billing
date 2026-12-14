@@ -140,7 +140,7 @@ function blankDb(){return{
       {name:'Legal & Accounting',cogs:false},{name:'Meals',cogs:false},{name:'Office Supplies',cogs:false},{name:'Phone & Internet',cogs:false},{name:'Rent',cogs:false},
       {name:'Software',cogs:false},{name:'Travel',cogs:false},{name:'Utilities',cogs:false},{name:'Other',cogs:false}],
     signer:'Pamela Parvini/ Parvini Designs',autolock:15},
-  clients:[],entries:[],invoices:[],payments:[],expenses:[],lastBackup:null};}
+  clients:[],entries:[],invoices:[],payments:[],expenses:[],log:[],lastBackup:null};}
 
 let db=blankDb();
 let S={v:'dash',p:{}};          // current view + params
@@ -219,9 +219,9 @@ function invStatus(inv){const tot=invTotal(inv);const paid=allocate(inv.clientId
 /* ---------- navigation ---------- */
 function go(v,p={}){S={v,p};if(v!=='time')editEntry=null;if(v!=='payments')editPayment=null;render();window.scrollTo(0,0)}
 function render(){if(!ckey)return;
-  const top={'import':'time','invoice-new':'invoices','invoice':'invoices','statement':'statements','client':'clients'}[S.v]||S.v;
+  const top={'import':'time','history':'time','invoice-new':'invoices','invoice':'invoices','statement':'statements','client':'clients'}[S.v]||S.v;
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${k===top?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
-  const V={expenses:vExpenses,pl:vPL,dash:vDash,time:vTime,import:vImport,invoices:vInvoices,'invoice-new':vInvoiceNew,invoice:vInvoice,payments:vPayments,statements:vStatements,statement:vStatement,clients:vClients,client:vClient,reports:vReports,settings:vSettings};
+  const V={history:vHistory,expenses:vExpenses,pl:vPL,dash:vDash,time:vTime,import:vImport,invoices:vInvoices,'invoice-new':vInvoiceNew,invoice:vInvoice,payments:vPayments,statements:vStatements,statement:vStatement,clients:vClients,client:vClient,reports:vReports,settings:vSettings};
   $('#view').innerHTML=(V[S.v]||vDash)();
   if(S.v==='time')timeFormSync(false);
   if(S.v==='invoice-new')invCandidates();
@@ -294,13 +294,14 @@ function vTime(){
     <input type="month" value="${fm}" onchange="S.p.fMonth=this.value;render()" title="Filter by month">
     ${fm?`<button class="link" onclick="S.p.fMonth='';render()">clear month</button>`:''}
     <span class="sp"></span>
+    <button class="b sec" onclick="go('history',{hc:'${fc}'})">Change history</button><button class="b sec" onclick="timeExcel()">Export to Excel</button>
     <button class="b sec" onclick="go('import',{client:'${fc}'})">Import from Excel…</button>
     ${fc&&fs==='unbilled'&&list.length?`<button class="b" onclick="go('invoice-new',{client:'${fc}'})">Invoice these →</button>`:''}
   </div>
   <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th>Date</th><th>Client</th><th>Item</th><th>Description</th><th class="n">Qty/Hrs</th><th class="n">Rate</th><th class="n">Amount</th><th>Invoice</th><th></th></tr></thead><tbody>
   ${list.slice(0,500).map(x=>`<tr><td>${fd(x.date)}</td><td>${esc(client(x.clientId).name)}</td><td>${esc(x.item)}</td><td>${esc(x.desc)}</td><td class="n">${hrs(x.qty)}</td><td class="n">${num(x.rate)}</td><td class="n">${num(x.amount)}</td>
     <td>${x.invoiceId?`<button class="link" onclick="go('invoice',{id:'${x.invoiceId}'})">#${esc((db.invoices.find(i=>i.id===x.invoiceId)||{}).number)}</button>`:x.nb?`<span class="pill">not billed</span>${x.qty>0?` <button class="link" onclick="billIt('${x.id}')">Bill it</button>`:''}`:'<span class="pill">unbilled</span>'}</td>
-    <td style="white-space:nowrap"><button class="b sec sm" onclick="editEntry='${x.id}';render();scrollTo(0,0)">Edit</button> ${x.invoiceId?'':`<button class="b del sm" onclick="delEntry('${x.id}')">✕</button>`}</td></tr>`).join('')}</tbody>
+    <td style="white-space:nowrap"><button class="b sec sm" onclick="editEntry='${x.id}';render();scrollTo(0,0)">Edit</button>${(db.log||[]).some(L=>L.id===x.id)?` <button class="link" title="Change history" onclick="go('history',{entry:'${x.id}'})">history</button>`:''} ${x.invoiceId?'':`<button class="b del sm" onclick="delEntry('${x.id}')">✕</button>`}</td></tr>`).join('')}</tbody>
   <tfoot><tr><td colspan="4">${list.length>500?'Showing newest 500 of ':''}${list.length} entries · labor hours ${hrs(sumH(list.filter(x=>x.type==='labor'),x=>x.qty))}</td><td class="n"></td><td></td><td class="n">${num(sum(list,x=>x.amount))}</td><td colspan="2"></td></tr></tfoot></table>`:'<div class="empty">No entries match.</div>'}</div>`;
 }
 function timeFormSync(changed){
@@ -314,15 +315,16 @@ function calcAmt(){const f=$('#tf');if(f.qty.value!==''&&f.rate.value!=='')f.amo
 function saveEntry(ev){
   ev.preventDefault();const f=ev.target;
   const d={clientId:f.clientId.value,date:f.date.value,item:f.item.value,type:itemType(f.item.value),cls:f.cls.value||db.settings.cls,desc:f.desc.value.trim(),qty:+f.qty.value||0,rate:+f.rate.value||0,amount:r2(f.amount.value)};
-  if(editEntry){Object.assign(db.entries.find(x=>x.id===editEntry),d);editEntry=null}
-  else db.entries.push({id:uid(),created:Date.now(),invoiceId:null,...d});
+  if(editEntry){const x=db.entries.find(x=>x.id===editEntry),before={...x};Object.assign(x,d);
+    if(EF.some(([k])=>String(before[k]??'')!==String(x[k]??''))){x.mod=Date.now();logT('edit',before,x)}editEntry=null}
+  else{const n={id:uid(),created:Date.now(),invoiceId:null,...d};db.entries.push(n);logT('add',null,n)}
   Object.assign(S.p,{lastClient:d.clientId,lastDate:d.date,lastItem:d.item,client:d.clientId});
   save();render();setTimeout(()=>{const g=$('#tf');g&&g.desc.focus()},0);
 }
 function billIt(id){const e=db.entries.find(x=>x.id===id);const c=client(e.clientId);const rate=c.rate||db.settings.rate;
   if(!confirm(`Move this ${hrs(e.qty)} hr entry to unbilled at $${rate}/hr (${money(e.qty*rate)}) so it can be invoiced?`))return;
-  e.nb=false;e.rate=rate;e.amount=r2(e.qty*rate);save();render()}
-function delEntry(id){if(confirm('Delete this time entry?')){db.entries=db.entries.filter(x=>x.id!==id);save();render()}}
+  const before={...e};e.nb=false;e.rate=rate;e.amount=r2(e.qty*rate);e.mod=Date.now();logT('bill',before,e);save();render()}
+function delEntry(id){if(confirm('Delete this time entry? (It stays in the change history and can be restored there.)')){const x=db.entries.find(x=>x.id===id);db.entries=db.entries.filter(x=>x.id!==id);logT('delete',x,null);save();render()}}
 
 /* =================== IMPORT TIME FROM EXCEL =================== */
 let IMP=null;
@@ -433,7 +435,7 @@ function impGo(){
   rows.forEach(r=>{let cid=r.cid;
     if(String(cid).startsWith('__new:')){const n=cid.slice(6),k=n.toLowerCase();if(!made[k]){const c={id:uid(),name:n,address:'',phone:'',email:'',rate:db.settings.rate,project:'',openingBalance:0,openingDate:'',active:true,notes:'Added from Excel import'};db.clients.push(c);made[k]=c.id}cid=made[k]}
     const rate=r.rate??(r.type==='labor'?db.settings.rate:r.amount);
-    db.entries.push({id:uid(),created:t++,clientId:cid,date:r.date,cls:db.settings.cls,item:r.item,type:r.type,desc:r.desc,qty:r.qty,rate:rate,amount:r2(r.amount??r.qty*rate),invoiceId:null,src:IMP.name})});
+    const n={id:uid(),created:t++,clientId:cid,date:r.date,cls:db.settings.cls,item:r.item,type:r.type,desc:r.desc,qty:r.qty,rate:rate,amount:r2(r.amount??r.qty*rate),invoiceId:null,src:IMP.name};db.entries.push(n);logT('import',null,n)});
   save();const n=rows.length;IMP=null;alert(`${n} entries imported. They're in the Time Log as unbilled.`);go('time',{fStatus:'unbilled'})}
 function impTemplate(){const ws=XLSX.utils.aoa_to_sheet([['Date','Client','Hours','Description','Notes','Item'],[fd(today()),'Client name',0.5,'Phone call with contractor','','Design Development'],[fd(today()),'Client name',1.25,'Site visit - review paint options','Met w/ painter','Design Development']]);
   ws['!cols']=[{wch:12},{wch:22},{wch:7},{wch:55},{wch:30},{wch:22}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Time');XLSX.writeFile(wb,'Parvini_Time_Import_Template.xlsx')}
@@ -488,7 +490,7 @@ function createInvoice(){
   const number=(p.number||'').trim();if(!number)return alert('Enter an invoice number.');
   if(db.invoices.some(i=>i.clientId===p.client&&i.number===number)&&!confirm(`This client already has invoice #${number}. Create another with the same number?`))return;
   const inv={id:uid(),clientId:p.client,number,date:p.date,project:p.project??(client(p.client).project||''),memo:p.memo||'',created:Date.now()};
-  db.invoices.push(inv);db.entries.forEach(e=>{if(ids.includes(e.id))e.invoiceId=inv.id});save();go('invoice',{id:inv.id});
+  db.invoices.push(inv);db.entries.forEach(e=>{if(ids.includes(e.id)){const b={...e};e.invoiceId=inv.id;logT('invoiced',b,e,{inv:number})}});save();go('invoice',{id:inv.id});
 }
 function invoiceDoc(inv){
   const s=db.settings,c=client(inv.clientId),E=invEntries(inv),st=invStatus(inv);
@@ -519,7 +521,7 @@ function editInv(id){const i=db.invoices.find(x=>x.id===id);
   const pr=prompt('Project',i.project||'');if(pr===null)return;const m=prompt('Statement memo',i.memo||'');if(m===null)return;
   Object.assign(i,{number:n,date:d,project:pr,memo:m});save();render()}
 function voidInv(id){if(!confirm('Void this invoice? Its time entries go back to "unbilled" so you can re-invoice them.'))return;
-  db.entries.forEach(e=>{if(e.invoiceId===id)e.invoiceId=null});db.invoices=db.invoices.filter(i=>i.id!==id);save();go('invoices')}
+  const vn=(db.invoices.find(i=>i.id===id)||{}).number;db.entries.forEach(e=>{if(e.invoiceId===id){const b={...e};e.invoiceId=null;logT('uninvoiced',b,e,{inv:vn})}});db.invoices=db.invoices.filter(i=>i.id!==id);save();go('invoices')}
 
 /* =================== PAYMENTS =================== */
 const METHODS=['Zelle','Check','Cash','Credit Card','ACH','Venmo','Other','Credit/Adjustment'];
@@ -781,6 +783,64 @@ function exportCsv(){
   const lines=[['Date','Client','Class','Item','Type','Description','Qty/Hrs','Rate','Amount','Invoice #'].join(',')].concat(E.map(e=>[e.date,client(e.clientId).name,e.cls,e.item,e.type,e.desc,e.qty,e.rate,e.amount,(db.invoices.find(i=>i.id===e.invoiceId)||{}).number||''].map(q).join(',')));
   download(`Parvini_time_${p.from}_to_${p.to}.csv`,lines.join('\n'),'text/csv')}
 
+
+/* =================== TIME LOG CHANGE HISTORY =================== */
+// Every add / edit / delete / bill / invoice / void of a time entry is recorded with when, which computer, and the entry before & after.
+const ACT={add:'Added',edit:'Edited',delete:'Deleted',restore:'Restored',invoiced:'Put on invoice',uninvoiced:'Invoice voided',import:'Imported',bill:'Moved to unbilled',undo:'Change undone'};
+const EF=[['clientId','Client'],['date','Date'],['item','Item'],['cls','Class'],['desc','Description'],['qty','Hours/Qty'],['rate','Rate'],['amount','Amount'],['invoiceId','Invoice'],['nb','Not billed']];
+function devName(){return localStorage.getItem(KEY+'-device')||((/Mac/.test(navigator.platform)?'Mac':/Win/.test(navigator.platform)?'Windows PC':/iPhone|iPad/.test(navigator.userAgent)?'iPhone/iPad':'Computer'))}
+function setDevName(v){v=v.trim();if(v)localStorage.setItem(KEY+'-device',v);else localStorage.removeItem(KEY+'-device');render()}
+function logT(a,before,after,extra){(db.log||(db.log=[])).push({t:Date.now(),a,by:devName(),id:(after||before).id,b:before?{...before}:null,n:after?{...after}:null,...(extra||{})})}
+const invNo=id=>id?((db.invoices.find(i=>i.id===id)||{}).number||'(voided)'):'';
+function fv(k,v){if(k==='clientId')return client(v).name;if(k==='date')return fd(v);if(k==='invoiceId')return v?'#'+invNo(v):'none';if(k==='nb')return v?'yes':'no';if(k==='amount'||k==='rate')return v==null||v===''?'':num(v);return v==null?'':String(v)}
+function diffT(L){if(!L.b||!L.n)return'';return EF.filter(([k])=>String(L.b[k]??'')!==String(L.n[k]??'')).map(([k,l])=>`${l}: ${fv(k,L.b[k])} → ${fv(k,L.n[k])}`).join('; ')}
+function histRows(p){const q=(p.q||'').toLowerCase();
+  return (db.log||[]).filter(L=>{const e=L.n||L.b;
+    if(p.entry&&L.id!==p.entry)return false;if(p.hc&&e.clientId!==p.hc)return false;if(p.ha&&L.a!==p.ha)return false;
+    const d=new Date(L.t-new Date(L.t).getTimezoneOffset()*60000).toISOString().slice(0,10);
+    if(p.hf&&d<p.hf)return false;if(p.ht&&d>p.ht)return false;
+    if(q&&!((e.desc||'')+' '+client(e.clientId).name+' '+(L.by||'')).toLowerCase().includes(q))return false;return true}).sort((a,b)=>b.t-a.t)}
+const fts=t=>new Date(t).toLocaleString([],{month:'2-digit',day:'2-digit',year:'numeric',hour:'numeric',minute:'2-digit'});
+function vHistory(){const p=S.p,R=histRows(p),one=p.entry?(db.entries.find(e=>e.id===p.entry)||((db.log||[]).find(L=>L.id===p.entry)||{}).b):null;
+  const live=id=>db.entries.some(e=>e.id===id);
+  return `<h2>Time Log · Change history</h2>
+  <p class="muted" style="margin-top:-6px">Every time entry that is added, edited, deleted, imported, invoiced or un-invoiced is recorded here with the date, time and computer, plus what it looked like before and after. Recording started ${db.logStart?fd(db.logStart):'today'}; earlier entries keep their original QuickBooks / timesheet details.</p>
+  ${one?`<div class="banner">Showing the history of one entry: <b>${fd(one.date)} · ${esc(client(one.clientId).name)} · ${esc(one.desc)}</b> <button class="link" onclick="go('history')">show all changes</button></div>`:''}
+  <div class="toolbar">
+    <select onchange="S.p.hc=this.value;render()">${clientOpts(p.hc||'','All clients')}</select>
+    <select onchange="S.p.ha=this.value;render()"><option value="">All changes</option>${Object.entries(ACT).map(([k,l])=>`<option value="${k}" ${p.ha===k?'selected':''}>${l}</option>`).join('')}</select>
+    <label style="flex-direction:row;align-items:center;gap:6px">Changed from<input type="date" value="${p.hf||''}" onchange="S.p.hf=this.value;render()"></label>
+    <label style="flex-direction:row;align-items:center;gap:6px">to<input type="date" value="${p.ht||''}" onchange="S.p.ht=this.value;render()"></label>
+    <input placeholder="Search description / computer" value="${esc(p.q||'')}" onchange="S.p.q=this.value;render()">
+    <span class="sp"></span><button class="b sec" onclick="histExcel()">Export to Excel</button><button class="b sec" onclick="go('time')">← Time Log</button></div>
+  <div class="card" style="padding:0">${R.length?`<table class="t"><thead><tr><th>Changed</th><th>Computer</th><th>Change</th><th>Work date</th><th>Client</th><th>Description</th><th class="n">Hrs/Qty</th><th class="n">Amount</th><th>Details</th><th></th></tr></thead><tbody>
+  ${R.slice(0,1000).map(L=>{const e=L.n||L.b,i=(db.log||[]).indexOf(L);
+    const det=L.a==='edit'||L.a==='bill'||L.a==='undo'?diffT(L):L.a==='invoiced'?`Invoice #${esc(L.inv||invNo(L.n.invoiceId))}`:L.a==='uninvoiced'?`Invoice #${esc(L.inv||'')} voided; back to unbilled`:L.a==='import'?`From ${esc(L.n.src||'Excel')}`:'';
+    const btn=L.a==='delete'&&!live(L.id)?`<button class="b sec sm" onclick="histRestore(${i})">Restore</button>`:
+      (L.a==='edit'&&L.b&&live(L.id)&&!db.entries.find(x=>x.id===L.id).invoiceId)?`<button class="b sec sm" onclick="histUndo(${i})">Undo</button>`:'';
+    return `<tr><td style="white-space:nowrap">${fts(L.t)}</td><td>${esc(L.by||'')}</td><td><span class="pill ${L.a==='delete'?'due':''}">${ACT[L.a]||L.a}</span></td><td>${fd(e.date)}</td><td>${esc(client(e.clientId).name)}</td><td>${esc(e.desc)}</td>
+     <td class="n">${hrs(e.qty)}</td><td class="n">${num(e.amount)}</td><td style="font-size:12px">${esc(det)}</td><td style="white-space:nowrap">${btn}${p.entry?'':` <button class="link" onclick="go('history',{entry:'${L.id}'})">all for entry</button>`}</td></tr>`}).join('')}</tbody>
+  <tfoot><tr><td colspan="10">${R.length>1000?'Showing newest 1000 of ':''}${R.length} changes</td></tr></tfoot></table>`:'<div class="empty">No changes recorded yet. Changes to the Time Log from now on will appear here.</div>'}</div>`}
+function histRestore(i){const L=db.log[i];if(db.entries.some(e=>e.id===L.id))return;const e={...L.b};
+  if(e.invoiceId&&!db.invoices.some(v=>v.id===e.invoiceId))e.invoiceId=null;
+  if(!confirm(`Restore this deleted entry?\n\n${fd(e.date)} · ${client(e.clientId).name}\n${e.desc}\n${hrs(e.qty)} hrs · ${money(e.amount)}`))return;
+  db.entries.push(e);logT('restore',null,e);save();render()}
+function histUndo(i){const L=db.log[i],e=db.entries.find(x=>x.id===L.id);if(!e||e.invoiceId)return;
+  if(!confirm('Put this entry back the way it was before this change?\n\n'+diffT(L).replace(/ → /g,' ← ')))return;
+  const before={...e};EF.forEach(([k])=>{if(k!=='invoiceId')e[k]=L.b[k]});e.type=L.b.type;e.mod=Date.now();logT('undo',before,e);save();render()}
+function histExcel(){const R=histRows(S.p);
+  const rows=[['Changed','Computer','Change','Work date','Client','Item','Description','Hours/Qty','Rate','Amount','Invoice #','Details','Before (description / hrs / amount)','Entry ID']].concat(R.map(L=>{const e=L.n||L.b;
+    return[fts(L.t),L.by||'',ACT[L.a]||L.a,fd(e.date),client(e.clientId).name,e.item,e.desc,e.qty,e.rate,e.amount,L.inv||invNo(e.invoiceId),diffT(L),L.b&&L.n?`${L.b.desc} / ${L.b.qty} / ${L.b.amount}`:'',L.id]}));
+  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:18},{wch:14},{wch:16},{wch:11},{wch:24},{wch:20},{wch:60},{wch:9},{wch:8},{wch:10},{wch:9},{wch:60},{wch:40},{wch:14}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Change history');XLSX.writeFile(wb,`Parvini_Time_Change_History_${today()}.xlsx`)}
+function timeExcel(){const p=S.p,fc=p.fClient??(p.client||''),fs=p.fStatus||'unbilled',fm=p.fMonth||'';
+  const E=db.entries.filter(x=>(!fc||x.clientId===fc)&&(fs==='all'||(fs==='unbilled'?isUnb(x):fs==='notbilled'?!!x.nb:!!x.invoiceId))&&(!fm||x.date.startsWith(fm))).sort((a,b)=>byDate(a,b)||(a.created||0)-(b.created||0));
+  const st=x=>x.invoiceId?'Invoiced':x.nb?'Not billed':'Unbilled';
+  const rows=[['Date','Client','Item','Class','Description','Hours/Qty','Rate','Amount','Status','Invoice #','Invoice date','Entered','Last changed','Source','Entry ID']].concat(E.map(x=>{const iv=db.invoices.find(i=>i.id===x.invoiceId);
+    return[fd(x.date)+(x.nodate?' (no date)':''),client(x.clientId).name,x.item,x.cls,x.desc,x.qty,x.rate,x.amount,st(x),iv?iv.number:'',iv?fd(iv.date):'',x.created>1e12?fts(x.created):'',x.mod?fts(x.mod):'',x.src||(x.qb?'QuickBooks':''),x.id]}));
+  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:11},{wch:24},{wch:20},{wch:9},{wch:60},{wch:9},{wch:8},{wch:10},{wch:10},{wch:9},{wch:11},{wch:18},{wch:18},{wch:16},{wch:14}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Time Log');XLSX.writeFile(wb,`Parvini_Time_Log_${fc?client(fc).name.replace(/[^\w]+/g,'_')+'_':''}${today()}.xlsx`)}
+
 /* =================== SETTINGS & BACKUP =================== */
 function vSettings(){const s=db.settings;
   return `<h2>Settings & Backup</h2>
@@ -791,6 +851,7 @@ function vSettings(){const s=db.settings;
    <span class="sp"></span><button class="b del" onclick="wipe()">Erase all data</button></div></div>
   <div class="card"><h3 style="margin-top:0">Password & security</h3>
    <div class="row"><label>Lock automatically after<select onchange="saveAutolock(this.value)">${[[5,'5 minutes'],[15,'15 minutes'],[30,'30 minutes'],[60,'1 hour'],[0,'Never (only when closed)']].map(([v,l])=>`<option value="${v}" ${+s.autolock===v?'selected':''}>${l} of no use</option>`).join('')}</select></label>
+   <label>This computer's name (shown in change history)<input value="${esc(devName())}" onchange="setDevName(this.value)"></label>
    <span class="sp"></span><button class="b sec" onclick="lockNow()">Lock now</button></div>
    <form onsubmit="changePw(event)" style="margin-top:14px"><b style="font-size:13px">Change password</b><div class="row" style="margin-top:6px">
     <label>Current password<input type="password" name="cur" required autocomplete="current-password"></label><label>New password<input type="password" name="pw" required minlength="8" autocomplete="new-password"></label>
@@ -1027,6 +1088,7 @@ async function doCreate(ev){ev.preventDefault();const f=ev.target;
   startApp()}
 function startApp(){$('#lock').style.display='none';$('#lockBtn').style.display='';
   try{if(localStorage.getItem(KEY))localStorage.removeItem(KEY)}catch(e){}
+  if(!db.logStart){db.logStart=today();save()}
   S={v:'dash',p:{}};render();resetIdle();ghSetState(gh?(ghDirty?'pending':'synced'):'off')}
 async function lockNow(){await flush();if(gh&&ghDirty&&ghState!=='conflict')await ghSync();ckey=null;csalt=null;gh=null;ghDirty=false;clearTimeout(ghTimer);db=blankDb();_cache=null;clearTimeout(idleTimer);ghSetState('off');showUnlock()}
 function resetIdle(){clearTimeout(idleTimer);const m=+db.settings.autolock;if(ckey&&m>0)idleTimer=setTimeout(lockNow,m*60000)}
