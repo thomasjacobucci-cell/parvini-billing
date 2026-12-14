@@ -49,6 +49,7 @@
   /* ---------- Printable documents (invoice / statement) ---------- */
   .doc{width:8.5in;min-height:11in;margin:0 auto 24px;background:#fff;padding:.5in;box-shadow:0 1px 6px rgba(0,0,0,.15);font-family:"Times New Roman",Times,serif;font-size:12px;color:#000;position:relative}
   .doc .sans{font-family:Arial,Helvetica,sans-serif}
+  .pgw{width:100%;border-collapse:collapse}.pgw>thead,.pgw>tfoot{display:none}.pgw>tbody>tr>td{padding:0;border:0;vertical-align:top}
   .doc table.g{border-collapse:collapse}
   .doc table.g th{font-family:Arial,Helvetica,sans-serif;font-weight:normal;font-size:12px;border:1px solid #000;padding:3px 6px;text-align:center}
   .doc table.g td{border:1px solid #000;padding:3px 6px}
@@ -75,11 +76,15 @@
   .ghs{font-size:12px;color:#e9efe9;cursor:pointer;padding:4px 8px;border-radius:6px}.ghs.error,.ghs.conflict{background:#fbf1d9;color:#86610d}
   .lockbtn{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:6px;padding:6px 14px;cursor:pointer;font:inherit}
   @media print{
-    @page{size:8.5in 11in;margin:.5in}
+    /* page margin 0 leaves the browser no room for its own header/footer (date, title, web address);
+       the 1/2" margin is drawn inside each page by the repeating spacer rows of .pgw instead */
+    @page{size:8.5in 11in;margin:0}
     body{background:#fff}
     .no-print{display:none!important}
     main{padding:0;max-width:none}
-    .doc{box-shadow:none;margin:0;padding:0;width:7.5in;min-height:0;page-break-after:always}
+    .doc{box-shadow:none;margin:0;padding:0 .5in;width:8.5in;min-height:0;page-break-after:always}
+    .pgw>thead{display:table-header-group}.pgw>tfoot{display:table-footer-group}
+    .pgw>thead>tr>td,.pgw>tfoot>tr>td{height:.5in;padding:0;border:0}
     .doc:last-child{page-break-after:auto}
     .doc .lines thead{display:table-header-group}
     .doc .lines tr{page-break-inside:avoid}
@@ -218,11 +223,15 @@ function invStatus(inv){const tot=invTotal(inv);const paid=allocate(inv.clientId
 
 /* ---------- navigation ---------- */
 function go(v,p={}){S={v,p};if(v!=='time'){editEntry=null;TSEL.clear()}if(v!=='payments')editPayment=null;render();window.scrollTo(0,0)}
+// Wrap each printable page's content in a table whose empty header/footer rows repeat on every printed page (the 1/2" margins).
+function pgWrap(){document.querySelectorAll('#view .doc').forEach(d=>{if(d.firstElementChild&&d.firstElementChild.classList.contains('pgw'))return;
+  const t=document.createElement('table');t.className='pgw';t.innerHTML='<thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td></td></tr></tbody>';
+  const cell=t.querySelector('tbody td');while(d.firstChild)cell.appendChild(d.firstChild);d.appendChild(t)})}
 function render(){if(!ckey)return;
   const top={'pq-print':'queue','import':'time','history':'time','invoice-new':'invoices','invoice':'invoices','statement':'statements','client':'clients'}[S.v]||S.v;
   const nq=pqList().length;$('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${k===top?'on':''}" onclick="go('${k}')">${l}${k==='queue'&&nq?` (${nq})`:''}</button>`).join('');
   const V={queue:vQueue,'pq-print':vPqPrint,history:vHistory,expenses:vExpenses,pl:vPL,dash:vDash,time:vTime,import:vImport,invoices:vInvoices,'invoice-new':vInvoiceNew,invoice:vInvoice,payments:vPayments,statements:vStatements,statement:vStatement,clients:vClients,client:vClient,reports:vReports,settings:vSettings};
-  $('#view').innerHTML=(V[S.v]||vDash)();
+  $('#view').innerHTML=(V[S.v]||vDash)();pgWrap();
   if(S.v==='time')timeFormSync(false);
   if(S.v==='invoice-new')invCandidates();
 }
