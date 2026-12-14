@@ -49,6 +49,9 @@
   /* ---------- Printable documents (invoice / statement) ---------- */
   .doc{width:8.5in;min-height:11in;margin:0 auto 24px;background:#fff;padding:.5in;box-shadow:0 1px 6px rgba(0,0,0,.15);font-family:"Times New Roman",Times,serif;font-size:12px;color:#000;position:relative}
   .doc .sans{font-family:Arial,Helvetica,sans-serif}
+  .doc.pgd{height:11in;min-height:0;overflow:hidden}
+  .doc .pgno{position:absolute;left:0;right:0;bottom:.22in;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:10px;color:#000}
+  .doc .cont{font-family:Arial,Helvetica,sans-serif;font-size:10px;color:#444;margin-bottom:6px}
   .pgw{width:100%;border-collapse:collapse}.pgw>thead,.pgw>tfoot{display:none}.pgw>tbody>tr>td{padding:0;border:0;vertical-align:top}
   .doc table.g{border-collapse:collapse}
   .doc table.g th{font-family:Arial,Helvetica,sans-serif;font-weight:normal;font-size:12px;border:1px solid #000;padding:3px 6px;text-align:center}
@@ -83,6 +86,7 @@
     .no-print{display:none!important}
     main{padding:0;max-width:none}
     .doc{box-shadow:none;margin:0;padding:0 .5in;width:8.5in;min-height:0;page-break-after:always}
+    .doc.pgd{padding:.5in;height:11in;overflow:hidden}
     .pgw>thead{display:table-header-group}.pgw>tfoot{display:table-footer-group}
     .pgw>thead>tr>td,.pgw>tfoot>tr>td{height:.5in;padding:0;border:0}
     .doc:last-child{page-break-after:auto}
@@ -224,14 +228,33 @@ function invStatus(inv){const tot=invTotal(inv);const paid=allocate(inv.clientId
 /* ---------- navigation ---------- */
 function go(v,p={}){S={v,p};if(v!=='time'){editEntry=null;TSEL.clear()}if(v!=='payments')editPayment=null;render();window.scrollTo(0,0)}
 // Wrap each printable page's content in a table whose empty header/footer rows repeat on every printed page (the 1/2" margins).
-function pgWrap(){document.querySelectorAll('#view .doc').forEach(d=>{if(d.firstElementChild&&d.firstElementChild.classList.contains('pgw'))return;
+// Split each invoice into exact 8.5" x 11" sheets (10" of content between 1/2" margins) so every sheet can carry "Page X of N".
+function pgInvoices(){const PX=96,H=10*PX-20;
+  document.querySelectorAll('#view .doc.inv').forEach(d=>{
+    const tbl=d.querySelector('table.lines'),foot=d.querySelector('.invfoot');if(!tbl||!foot)return;
+    const head=[...d.children].filter(x=>x!==tbl&&x!==foot);
+    const top=d.getBoundingClientRect().top+parseFloat(getComputedStyle(d).paddingTop);
+    const headH=tbl.getBoundingClientRect().top-top,theadH=tbl.tHead.getBoundingClientRect().height;
+    const rows=[...tbl.tBodies[0].rows],rh=rows.map(r=>r.getBoundingClientRect().height);
+    const footH=foot.getBoundingClientRect().bottom-tbl.getBoundingClientRect().bottom+4,contH=22;
+    const pages=[[]];let avail=H-headH-theadH;
+    rows.forEach((r,i)=>{if(rh[i]>avail&&pages[pages.length-1].length){pages.push([]);avail=H-contH-theadH}pages[pages.length-1].push(r);avail-=rh[i]});
+    let footAlone=false;if(footH>avail){pages.push([]);footAlone=true}
+    const N=pages.length,frag=document.createDocumentFragment(),cont=d.dataset.cont||'';
+    pages.forEach((P,i)=>{const sh=document.createElement('div');sh.className='doc pgd';
+      if(i===0)head.forEach(h=>sh.appendChild(h.cloneNode(true)));else sh.insertAdjacentHTML('beforeend',`<div class="cont">${esc(cont)}</div>`);
+      if(P.length){const t=tbl.cloneNode(false);t.appendChild(tbl.tHead.cloneNode(true));const tb=document.createElement('tbody');P.forEach(r=>tb.appendChild(r.cloneNode(true)));t.appendChild(tb);sh.appendChild(t)}
+      if(i===N-1)sh.appendChild(foot.cloneNode(true));
+      sh.insertAdjacentHTML('beforeend',`<div class="pgno">Page ${i+1} of ${N}</div>`);frag.appendChild(sh)});
+    d.replaceWith(frag)})}
+function pgWrap(){document.querySelectorAll('#view .doc:not(.pgd)').forEach(d=>{if(d.firstElementChild&&d.firstElementChild.classList.contains('pgw'))return;
   const t=document.createElement('table');t.className='pgw';t.innerHTML='<thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td></td></tr></tbody>';
   const cell=t.querySelector('tbody td');while(d.firstChild)cell.appendChild(d.firstChild);d.appendChild(t)})}
 function render(){if(!ckey)return;
   const top={'pq-print':'queue','import':'time','history':'time','invoice-new':'invoices','invoice':'invoices','statement':'statements','client':'clients'}[S.v]||S.v;
   const nq=pqList().length;$('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${k===top?'on':''}" onclick="go('${k}')">${l}${k==='queue'&&nq?` (${nq})`:''}</button>`).join('');
   const V={queue:vQueue,'pq-print':vPqPrint,history:vHistory,expenses:vExpenses,pl:vPL,dash:vDash,time:vTime,import:vImport,invoices:vInvoices,'invoice-new':vInvoiceNew,invoice:vInvoice,payments:vPayments,statements:vStatements,statement:vStatement,clients:vClients,client:vClient,reports:vReports,settings:vSettings};
-  $('#view').innerHTML=(V[S.v]||vDash)();pgWrap();
+  $('#view').innerHTML=(V[S.v]||vDash)();pgInvoices();pgWrap();
   if(S.v==='time')timeFormSync(false);
   if(S.v==='invoice-new')invCandidates();
 }
@@ -544,14 +567,14 @@ function createInvoice(){
 }
 function invoiceDoc(inv){
   const s=db.settings,c=client(inv.clientId),E=invEntries(inv),st=invStatus(inv);
-  return `<div class="doc">
+  return `<div class="doc inv" data-cont="${esc('Invoice #'+inv.number+' · '+c.name+' · continued')}">
   <div class="top"><div class="biz">${esc(s.name)}<br>${esc(s.addr1)}<br>${esc(s.addr2)}<br>${esc(s.phone)}<br>${esc(s.email)}</div>
     <div><h1>Invoice</h1><table class="g" style="margin-left:auto"><tr><th style="width:1.1in">Date</th><th style="width:1in">Invoice #</th></tr><tr><td style="text-align:center;padding:8px">${fd(inv.date)}</td><td style="text-align:center">${esc(inv.number)}</td></tr></table></div></div>
   <div class="top" style="margin-top:22px;align-items:flex-end"><table class="g" style="width:3.4in"><tr><th style="text-align:left">Bill To</th></tr><tr><td style="height:.85in;vertical-align:top">${addrHtml(c)}</td></tr></table>
     <table class="g" style="width:2.4in"><tr><th>Project</th></tr><tr><td style="height:.45in;text-align:center">${esc(inv.project||'')}</td></tr></table></div>
   <table class="g lines"><thead><tr><th style="width:.85in">Class</th><th style="width:.85in">Serviced</th><th style="width:1.5in">Item</th><th>Description</th><th style="width:.7in">Qty/Hrs</th><th style="width:.85in">Amount</th></tr></thead>
   <tbody>${E.map(e=>`<tr><td>${esc(e.cls)}</td><td>${e.nodate?'':fdn(e.date)}</td><td>${esc(e.item)}</td><td>${esc(e.desc)}</td><td class="n">${hrs(e.qty)}</td><td class="n">${num(e.amount)}</td></tr>`).join('')}</tbody></table>
-  <div class="foot"><table class="g" style="flex:1"><tr><td style="font-size:15px;height:.55in;vertical-align:top">${esc(s.invTerms)}</td></tr><tr><td style="height:.8in;vertical-align:bottom;font-size:15px">Approved by: _______________________________________</td></tr></table>
+  <div class="foot invfoot"><table class="g" style="flex:1"><tr><td style="font-size:15px;height:.55in;vertical-align:top">${esc(s.invTerms)}</td></tr><tr><td style="height:.8in;vertical-align:bottom;font-size:15px">Approved by: _______________________________________</td></tr></table>
     <table class="g" style="width:2.6in"><tr><td class="sans" style="font-weight:bold;text-align:center">Total</td><td style="text-align:right;width:1in">${money(st.tot)}</td></tr>
       <tr><td class="sans" style="font-size:11px;text-align:center">Labor hours</td><td style="text-align:right">${hrs(sumH(E.filter(e=>e.type==='labor'),e=>e.qty))}</td></tr>
       <tr><td class="sans" style="font-weight:bold;text-align:center">Payments/Credits</td><td style="text-align:right">${money(-st.paid).replace('-$0.00','$0.00')}</td></tr>
