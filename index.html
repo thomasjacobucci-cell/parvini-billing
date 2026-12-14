@@ -217,7 +217,7 @@ function invStatus(inv){const tot=invTotal(inv);const paid=allocate(inv.clientId
   return{tot,paid,bal,label:tot<=0?'—':bal<=0?'Paid':paid>0?'Partial':'Open',cls:bal<=0?'ok':paid>0?'part':'due'}}
 
 /* ---------- navigation ---------- */
-function go(v,p={}){S={v,p};if(v!=='time')editEntry=null;if(v!=='payments')editPayment=null;render();window.scrollTo(0,0)}
+function go(v,p={}){S={v,p};if(v!=='time'){editEntry=null;TSEL.clear()}if(v!=='payments')editPayment=null;render();window.scrollTo(0,0)}
 function render(){if(!ckey)return;
   const top={'import':'time','history':'time','invoice-new':'invoices','invoice':'invoices','statement':'statements','client':'clients'}[S.v]||S.v;
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${k===top?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
@@ -298,11 +298,12 @@ function vTime(){
     <button class="b sec" onclick="go('import',{client:'${fc}'})">Import from Excel…</button>
     ${fc&&fs==='unbilled'&&list.length?`<button class="b" onclick="go('invoice-new',{client:'${fc}'})">Invoice these →</button>`:''}
   </div>
-  <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th>Date</th><th>Client</th><th>Item</th><th>Description</th><th class="n">Qty/Hrs</th><th class="n">Rate</th><th class="n">Amount</th><th>Invoice</th><th></th></tr></thead><tbody>
-  ${list.slice(0,500).map(x=>`<tr><td>${fd(x.date)}</td><td>${esc(client(x.clientId).name)}</td><td>${esc(x.item)}</td><td>${esc(x.desc)}</td><td class="n">${hrs(x.qty)}</td><td class="n">${num(x.rate)}</td><td class="n">${num(x.amount)}</td>
+  <div id="tbar" class="banner" style="display:${TSEL.size?'flex':'none'};align-items:center;gap:10px"><b id="tbarN">${TSEL.size} selected</b><button class="b sm" onclick="moveDlg([...TSEL])">Move selected…</button><button class="b del sm" onclick="delSelected()">Delete selected</button><span class="sp"></span><button class="link" onclick="TSEL.clear();render()">clear selection</button></div>
+  <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th style="width:24px"><input type="checkbox" title="Select all shown" onchange="tSelAll(this.checked)"></th><th>Date</th><th>Client</th><th>Item</th><th>Description</th><th class="n">Qty/Hrs</th><th class="n">Rate</th><th class="n">Amount</th><th>Invoice</th><th></th></tr></thead><tbody>
+  ${list.slice(0,500).map(x=>`<tr><td><input type="checkbox" class="tck" value="${x.id}" ${TSEL.has(x.id)?'checked':''} onchange="tSel(this.value,this.checked)"></td><td>${fd(x.date)}</td><td>${esc(client(x.clientId).name)}</td><td>${esc(x.item)}</td><td>${esc(x.desc)}</td><td class="n">${hrs(x.qty)}</td><td class="n">${num(x.rate)}</td><td class="n">${num(x.amount)}</td>
     <td>${x.invoiceId?`<button class="link" onclick="go('invoice',{id:'${x.invoiceId}'})">#${esc((db.invoices.find(i=>i.id===x.invoiceId)||{}).number)}</button>`:x.nb?`<span class="pill">not billed</span>${x.qty>0?` <button class="link" onclick="billIt('${x.id}')">Bill it</button>`:''}`:'<span class="pill">unbilled</span>'}</td>
-    <td style="white-space:nowrap"><button class="b sec sm" onclick="editEntry='${x.id}';render();scrollTo(0,0)">Edit</button>${(db.log||[]).some(L=>L.id===x.id)?` <button class="link" title="Change history" onclick="go('history',{entry:'${x.id}'})">history</button>`:''} ${x.invoiceId?'':`<button class="b del sm" onclick="delEntry('${x.id}')">✕</button>`}</td></tr>`).join('')}</tbody>
-  <tfoot><tr><td colspan="4">${list.length>500?'Showing newest 500 of ':''}${list.length} entries · labor hours ${hrs(sumH(list.filter(x=>x.type==='labor'),x=>x.qty))}</td><td class="n"></td><td></td><td class="n">${num(sum(list,x=>x.amount))}</td><td colspan="2"></td></tr></tfoot></table>`:'<div class="empty">No entries match.</div>'}</div>`;
+    <td style="white-space:nowrap"><button class="b sec sm" onclick="editEntry='${x.id}';render();scrollTo(0,0)">Edit</button>${(db.log||[]).some(L=>L.id===x.id)?` <button class="link" title="Change history" onclick="go('history',{entry:'${x.id}'})">history</button>`:''} <button class="b sec sm" onclick="moveDlg(['${x.id}'])">Move</button> <button class="b del sm" title="Delete" onclick="delEntry('${x.id}')">✕</button></td></tr>`).join('')}</tbody>
+  <tfoot><tr><td colspan="5">${list.length>500?'Showing newest 500 of ':''}${list.length} entries · labor hours ${hrs(sumH(list.filter(x=>x.type==='labor'),x=>x.qty))}</td><td class="n"></td><td></td><td class="n">${num(sum(list,x=>x.amount))}</td><td colspan="2"></td></tr></tfoot></table>`:'<div class="empty">No entries match.</div>'}</div>`;
 }
 function timeFormSync(changed){
   const f=$('#tf');if(!f)return;const c=db.clients.find(x=>x.id===f.clientId.value);const t=itemType(f.item.value);
@@ -315,7 +316,7 @@ function calcAmt(){const f=$('#tf');if(f.qty.value!==''&&f.rate.value!=='')f.amo
 function saveEntry(ev){
   ev.preventDefault();const f=ev.target;
   const d={clientId:f.clientId.value,date:f.date.value,item:f.item.value,type:itemType(f.item.value),cls:f.cls.value||db.settings.cls,desc:f.desc.value.trim(),qty:+f.qty.value||0,rate:+f.rate.value||0,amount:r2(f.amount.value)};
-  if(editEntry){const x=db.entries.find(x=>x.id===editEntry),before={...x};Object.assign(x,d);
+  if(editEntry){const x=db.entries.find(x=>x.id===editEntry),before={...x};Object.assign(x,d);if(x.invoiceId&&x.clientId!==before.clientId){x.invoiceId=null;alert('This entry moved to a different client, so it was taken off invoice #'+invNo(before.invoiceId)+' and is now unbilled.')}
     if(EF.some(([k])=>String(before[k]??'')!==String(x[k]??''))){x.mod=Date.now();logT('edit',before,x)}editEntry=null}
   else{const n={id:uid(),created:Date.now(),invoiceId:null,...d};db.entries.push(n);logT('add',null,n)}
   Object.assign(S.p,{lastClient:d.clientId,lastDate:d.date,lastItem:d.item,client:d.clientId});
@@ -324,7 +325,46 @@ function saveEntry(ev){
 function billIt(id){const e=db.entries.find(x=>x.id===id);const c=client(e.clientId);const rate=c.rate||db.settings.rate;
   if(!confirm(`Move this ${hrs(e.qty)} hr entry to unbilled at $${rate}/hr (${money(e.qty*rate)}) so it can be invoiced?`))return;
   const before={...e};e.nb=false;e.rate=rate;e.amount=r2(e.qty*rate);e.mod=Date.now();logT('bill',before,e);save();render()}
-function delEntry(id){if(confirm('Delete this time entry? (It stays in the change history and can be restored there.)')){const x=db.entries.find(x=>x.id===id);db.entries=db.entries.filter(x=>x.id!==id);logT('delete',x,null);save();render()}}
+function delEntry(id){const x=db.entries.find(x=>x.id===id);if(!x)return;
+  if(confirm(`Delete this time entry?\n\n${fd(x.date)} · ${client(x.clientId).name}\n${x.desc}\n${hrs(x.qty)} hrs · ${money(x.amount)}${x.invoiceId?`\n\nIt is on invoice #${invNo(x.invoiceId)}; that invoice's total will go down.`:''}\n\nIt stays in the change history and can be restored there.`)){db.entries=db.entries.filter(e=>e.id!==id);TSEL.delete(id);if(editEntry===id)editEntry=null;logT('delete',x,null,{inv:invNo(x.invoiceId)});save();render()}}
+
+
+/* =================== MOVE / DELETE TIME ENTRIES (single or several) =================== */
+let TSEL=new Set();
+function tSel(id,on){on?TSEL.add(id):TSEL.delete(id);tBar()}
+function tSelAll(on){document.querySelectorAll('.tck').forEach(c=>{c.checked=on;on?TSEL.add(c.value):TSEL.delete(c.value)});tBar()}
+function tBar(){const b=$('#tbar');if(!b)return;const n=TSEL.size;b.style.display=n?'flex':'none';$('#tbarN').textContent=`${n} entr${n===1?'y':'ies'} selected`}
+const invLabel=i=>`#${i.number} · ${fd(i.date)}`;
+function mvInvOpts(cid,keepOK){const L=db.invoices.filter(i=>i.clientId===cid).sort((a,b)=>b.date.localeCompare(a.date));
+  return (keepOK?`<option value="__keep">Keep as is</option>`:'')+`<option value="">Unbilled (not on an invoice)</option>`+L.map(i=>`<option value="${i.id}">Put on invoice ${esc(invLabel(i))}</option>`).join('')}
+function moveDlg(ids){ids=ids.filter(id=>db.entries.some(e=>e.id===id));if(!ids.length)return;
+  const E=ids.map(id=>db.entries.find(e=>e.id===id)),c0=E[0].clientId,same=E.every(e=>e.clientId===c0);
+  const M=$('#modal');window._mv=ids;
+  M.innerHTML=`<div class="lockcard" style="max-width:520px"><h3 style="margin-top:0">Move ${ids.length===1?'time entry':ids.length+' time entries'}</h3>
+   ${ids.length===1?`<p class="muted" style="margin-top:0">${fd(E[0].date)} · ${esc(client(c0).name)} · ${esc(E[0].desc)} · ${hrs(E[0].qty)} hrs</p>`:`<p class="muted" style="margin-top:0">${hrs(sum(E,e=>e.type==='labor'?e.qty:0))} labor hrs · ${money(sum(E,e=>e.amount))}</p>`}
+   <form onsubmit="doMove(event)">
+   <label style="display:flex;flex-direction:column">To client<select name="cid" onchange="this.form.inv.innerHTML=mvInvOpts(this.value,this.value===this.dataset.orig)" data-orig="${same?c0:''}">${clientOpts(same?c0:'','— choose client —')}</select></label>
+   <label style="display:flex;flex-direction:column;margin-top:10px">Change date to (leave blank to keep each entry's date)<input type="date" name="date"></label>
+   <label style="display:flex;flex-direction:column;margin-top:10px">Invoice<select name="inv">${same?mvInvOpts(c0,true):'<option value="">Unbilled (not on an invoice)</option>'}</select></label>
+   <p class="muted" style="font-size:12px">Moving an entry to another client takes it off its old invoice. Invoice totals update automatically. Every move is recorded in the change history and can be undone there.</p>
+   <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="b sec" onclick="closeModal()">Cancel</button><button class="b">Move</button></div></form></div>`;
+  M.style.display='flex'}
+function closeModal(){const M=$('#modal');M.style.display='none';M.innerHTML=''}
+function doMove(ev){ev.preventDefault();const f=ev.target,cid=f.cid.value,date=f.date.value,inv=f.inv.value;if(!cid)return alert('Choose a client.');
+  let n=0;const touched=new Set();
+  window._mv.forEach(id=>{const e=db.entries.find(x=>x.id===id);if(!e)return;const b={...e};
+    if(e.invoiceId)touched.add(e.invoiceId);
+    if(e.clientId!==cid){e.clientId=cid;if(inv==='__keep')e.invoiceId=null}
+    if(date){e.date=date;e.nodate=false}
+    if(inv!=='__keep'){e.invoiceId=inv||null;if(inv)e.nb=false}
+    if(EF.some(([k])=>String(b[k]??'')!==String(e[k]??''))){e.mod=Date.now();logT('move',b,e,{inv:invNo(e.invoiceId)||invNo(b.invoiceId)});n++}});
+  closeModal();TSEL.clear();save();render();
+  const empty=[...touched].map(id=>db.invoices.find(i=>i.id===id)).filter(i=>i&&!db.entries.some(e=>e.invoiceId===i.id));
+  if(empty.length)alert(`${n} moved. Invoice ${empty.map(i=>'#'+i.number).join(', ')} now has no lines. You can void it on the Invoices page if it's no longer needed.`)}
+function delSelected(){const ids=[...TSEL].filter(id=>db.entries.some(e=>e.id===id));if(!ids.length)return;
+  const E=ids.map(id=>db.entries.find(e=>e.id===id)),onInv=E.filter(e=>e.invoiceId).length;
+  if(!confirm(`Delete ${ids.length} time entr${ids.length===1?'y':'ies'} (${money(sum(E,e=>e.amount))})?${onInv?`\n\n${onInv} of them are on invoices; those invoice totals will go down.`:''}\n\nThey stay in the change history and can be restored there.`))return;
+  E.forEach(e=>logT('delete',e,null,{inv:invNo(e.invoiceId)}));db.entries=db.entries.filter(e=>!ids.includes(e.id));TSEL.clear();save();render()}
 
 /* =================== IMPORT TIME FROM EXCEL =================== */
 let IMP=null;
@@ -786,7 +826,7 @@ function exportCsv(){
 
 /* =================== TIME LOG CHANGE HISTORY =================== */
 // Every add / edit / delete / bill / invoice / void of a time entry is recorded with when, which computer, and the entry before & after.
-const ACT={add:'Added',edit:'Edited',delete:'Deleted',restore:'Restored',invoiced:'Put on invoice',uninvoiced:'Invoice voided',import:'Imported',bill:'Moved to unbilled',undo:'Change undone'};
+const ACT={add:'Added',edit:'Edited',delete:'Deleted',restore:'Restored',invoiced:'Put on invoice',uninvoiced:'Invoice voided',import:'Imported',bill:'Moved to unbilled',undo:'Change undone',move:'Moved'};
 const EF=[['clientId','Client'],['date','Date'],['item','Item'],['cls','Class'],['desc','Description'],['qty','Hours/Qty'],['rate','Rate'],['amount','Amount'],['invoiceId','Invoice'],['nb','Not billed']];
 function devName(){return localStorage.getItem(KEY+'-device')||((/Mac/.test(navigator.platform)?'Mac':/Win/.test(navigator.platform)?'Windows PC':/iPhone|iPad/.test(navigator.userAgent)?'iPhone/iPad':'Computer'))}
 function setDevName(v){v=v.trim();if(v)localStorage.setItem(KEY+'-device',v);else localStorage.removeItem(KEY+'-device');render()}
@@ -815,9 +855,9 @@ function vHistory(){const p=S.p,R=histRows(p),one=p.entry?(db.entries.find(e=>e.
     <span class="sp"></span><button class="b sec" onclick="histExcel()">Export to Excel</button><button class="b sec" onclick="go('time')">← Time Log</button></div>
   <div class="card" style="padding:0">${R.length?`<table class="t"><thead><tr><th>Changed</th><th>Computer</th><th>Change</th><th>Work date</th><th>Client</th><th>Description</th><th class="n">Hrs/Qty</th><th class="n">Amount</th><th>Details</th><th></th></tr></thead><tbody>
   ${R.slice(0,1000).map(L=>{const e=L.n||L.b,i=(db.log||[]).indexOf(L);
-    const det=L.a==='edit'||L.a==='bill'||L.a==='undo'?diffT(L):L.a==='invoiced'?`Invoice #${esc(L.inv||invNo(L.n.invoiceId))}`:L.a==='uninvoiced'?`Invoice #${esc(L.inv||'')} voided; back to unbilled`:L.a==='import'?`From ${esc(L.n.src||'Excel')}`:'';
+    const det=L.a==='edit'||L.a==='bill'||L.a==='undo'||L.a==='move'?diffT(L):L.a==='invoiced'?`Invoice #${esc(L.inv||invNo(L.n.invoiceId))}`:L.a==='uninvoiced'?`Invoice #${esc(L.inv||'')} voided; back to unbilled`:L.a==='import'?`From ${esc(L.n.src||'Excel')}`:'';
     const btn=L.a==='delete'&&!live(L.id)?`<button class="b sec sm" onclick="histRestore(${i})">Restore</button>`:
-      (L.a==='edit'&&L.b&&live(L.id)&&!db.entries.find(x=>x.id===L.id).invoiceId)?`<button class="b sec sm" onclick="histUndo(${i})">Undo</button>`:'';
+      (['edit','move','bill'].includes(L.a)&&L.b&&live(L.id))?`<button class="b sec sm" onclick="histUndo(${i})">Undo</button>`:'';
     return `<tr><td style="white-space:nowrap">${fts(L.t)}</td><td>${esc(L.by||'')}</td><td><span class="pill ${L.a==='delete'?'due':''}">${ACT[L.a]||L.a}</span></td><td>${fd(e.date)}</td><td>${esc(client(e.clientId).name)}</td><td>${esc(e.desc)}</td>
      <td class="n">${hrs(e.qty)}</td><td class="n">${num(e.amount)}</td><td style="font-size:12px">${esc(det)}</td><td style="white-space:nowrap">${btn}${p.entry?'':` <button class="link" onclick="go('history',{entry:'${L.id}'})">all for entry</button>`}</td></tr>`}).join('')}</tbody>
   <tfoot><tr><td colspan="10">${R.length>1000?'Showing newest 1000 of ':''}${R.length} changes</td></tr></tfoot></table>`:'<div class="empty">No changes recorded yet. Changes to the Time Log from now on will appear here.</div>'}</div>`}
@@ -825,9 +865,9 @@ function histRestore(i){const L=db.log[i];if(db.entries.some(e=>e.id===L.id))ret
   if(e.invoiceId&&!db.invoices.some(v=>v.id===e.invoiceId))e.invoiceId=null;
   if(!confirm(`Restore this deleted entry?\n\n${fd(e.date)} · ${client(e.clientId).name}\n${e.desc}\n${hrs(e.qty)} hrs · ${money(e.amount)}`))return;
   db.entries.push(e);logT('restore',null,e);save();render()}
-function histUndo(i){const L=db.log[i],e=db.entries.find(x=>x.id===L.id);if(!e||e.invoiceId)return;
+function histUndo(i){const L=db.log[i],e=db.entries.find(x=>x.id===L.id);if(!e)return;
   if(!confirm('Put this entry back the way it was before this change?\n\n'+diffT(L).replace(/ → /g,' ← ')))return;
-  const before={...e};EF.forEach(([k])=>{if(k!=='invoiceId')e[k]=L.b[k]});e.type=L.b.type;e.mod=Date.now();logT('undo',before,e);save();render()}
+  const before={...e};EF.forEach(([k])=>{e[k]=L.b[k]});if(e.invoiceId&&!db.invoices.some(v=>v.id===e.invoiceId))e.invoiceId=null;e.type=L.b.type;e.mod=Date.now();logT('undo',before,e);save();render()}
 function histExcel(){const R=histRows(S.p);
   const rows=[['Changed','Computer','Change','Work date','Client','Item','Description','Hours/Qty','Rate','Amount','Invoice #','Details','Before (description / hrs / amount)','Entry ID']].concat(R.map(L=>{const e=L.n||L.b;
     return[fts(L.t),L.by||'',ACT[L.a]||L.a,fd(e.date),client(e.clientId).name,e.item,e.desc,e.qty,e.rate,e.amount,L.inv||invNo(e.invoiceId),diffT(L),L.b&&L.n?`${L.b.desc} / ${L.b.qty} / ${L.b.amount}`:'',L.id]}));
