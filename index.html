@@ -8,10 +8,10 @@
   :root{--ink:#1f2328;--mute:#5f6670;--line:#d9dde2;--bg:#f5f6f8;--card:#fff;--acc:#4a5d4f;--acc2:#e7ece8;--warn:#9a3b2e;--ok:#2f6b3a}
   *{box-sizing:border-box}
   body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
-  header.app{background:var(--acc);color:#fff;padding:10px 20px;display:flex;align-items:center;gap:24px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+  header.app{background:var(--acc);color:#fff;padding:10px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
   header.app .brand{font-weight:600;font-size:16px;letter-spacing:.3px}
   header.app nav{display:flex;gap:4px;flex-wrap:wrap}
-  header.app nav button{background:transparent;color:#e9efe9;border:0;padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
+  header.app nav button{background:transparent;color:#e9efe9;border:0;padding:7px 9px;border-radius:6px;cursor:pointer;font:inherit}
   header.app nav button:hover{background:rgba(255,255,255,.12)}
   header.app nav button.on{background:#fff;color:var(--acc);font-weight:600}
   main{max-width:1200px;margin:0 auto;padding:20px}
@@ -127,7 +127,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
    backup regularly; the backup file can be re-imported on any computer.
    ===================================================================== */
 const KEY='parvini-billing-v1';
-const NAV=[['dash','Dashboard'],['time','Time Log'],['invoices','Invoices'],['payments','Payments'],['statements','Statements'],['clients','Clients'],['expenses','Expenses'],['pl','P&L'],['reports','Reports'],['settings','Settings & Backup']];
+const NAV=[['dash','Dashboard'],['time','Time Log'],['invoices','Invoices'],['payments','Payments'],['statements','Statements'],['queue','Print Queue'],['clients','Clients'],['expenses','Expenses'],['pl','P&L'],['reports','Reports'],['settings','Settings']];
 
 function blankDb(){return{
   settings:{name:'Parvini Designs',addr1:'5247 Mount Alifan Dr.',addr2:'San Diego, Ca 92111',phone:'(619) 851-1373',email:'PamelaParvini@ParviniDesigns.com',
@@ -219,9 +219,9 @@ function invStatus(inv){const tot=invTotal(inv);const paid=allocate(inv.clientId
 /* ---------- navigation ---------- */
 function go(v,p={}){S={v,p};if(v!=='time'){editEntry=null;TSEL.clear()}if(v!=='payments')editPayment=null;render();window.scrollTo(0,0)}
 function render(){if(!ckey)return;
-  const top={'import':'time','history':'time','invoice-new':'invoices','invoice':'invoices','statement':'statements','client':'clients'}[S.v]||S.v;
-  $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${k===top?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
-  const V={history:vHistory,expenses:vExpenses,pl:vPL,dash:vDash,time:vTime,import:vImport,invoices:vInvoices,'invoice-new':vInvoiceNew,invoice:vInvoice,payments:vPayments,statements:vStatements,statement:vStatement,clients:vClients,client:vClient,reports:vReports,settings:vSettings};
+  const top={'pq-print':'queue','import':'time','history':'time','invoice-new':'invoices','invoice':'invoices','statement':'statements','client':'clients'}[S.v]||S.v;
+  const nq=pqList().length;$('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${k===top?'on':''}" onclick="go('${k}')">${l}${k==='queue'&&nq?` (${nq})`:''}</button>`).join('');
+  const V={queue:vQueue,'pq-print':vPqPrint,history:vHistory,expenses:vExpenses,pl:vPL,dash:vDash,time:vTime,import:vImport,invoices:vInvoices,'invoice-new':vInvoiceNew,invoice:vInvoice,payments:vPayments,statements:vStatements,statement:vStatement,clients:vClients,client:vClient,reports:vReports,settings:vSettings};
   $('#view').innerHTML=(V[S.v]||vDash)();
   if(S.v==='time')timeFormSync(false);
   if(S.v==='invoice-new')invCandidates();
@@ -485,11 +485,12 @@ function vInvoices(){
   const fc=S.p.fClient||'';
   const list=db.invoices.filter(i=>!fc||i.clientId===fc).sort((a,b)=>byDate(b,a));
   return `<h2>Invoices</h2><div class="toolbar"><button class="b" onclick="go('invoice-new',{client:'${fc}'})">+ New invoice</button>
-    <select onchange="S.p.fClient=this.value;render()">${clientOpts(fc,'All clients')}</select></div>
-  <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th>Date</th><th>Invoice #</th><th>Client</th><th>Project / memo</th><th class="n">Hours</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Balance</th><th>Status</th><th></th></tr></thead><tbody>
-  ${list.map(i=>{const s=invStatus(i);return `<tr><td>${fd(i.date)}</td><td><button class="link" onclick="go('invoice',{id:'${i.id}'})">${esc(i.number)}</button></td><td>${esc(client(i.clientId).name)}</td><td>${esc(i.project||i.memo||'')}</td>
+    <select onchange="S.p.fClient=this.value;render()">${clientOpts(fc,'All clients')}</select><span class="sp"></span>
+    <button class="b sec" onclick="invSelAdd()">+ Print queue (ticked)</button>${pqList().length?`<button class="b" onclick="go('queue')">Print Queue (${pqList().length}) →</button>`:''}</div>
+  <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th style="width:24px"><input type="checkbox" title="Tick all" onchange="document.querySelectorAll('.ick').forEach(c=>c.checked=this.checked)"></th><th>Date</th><th>Invoice #</th><th>Client</th><th>Project / memo</th><th class="n">Hours</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Balance</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.map(i=>{const s=invStatus(i);return `<tr><td><input type="checkbox" class="ick" value="${i.id}"></td><td>${fd(i.date)}</td><td><button class="link" onclick="go('invoice',{id:'${i.id}'})">${esc(i.number)}</button></td><td>${esc(client(i.clientId).name)}</td><td>${esc(i.project||i.memo||'')}</td>
     <td class="n">${hrs(sumH(invEntries(i).filter(e=>e.type==='labor'),e=>e.qty))}</td><td class="n">${num(s.tot)}</td><td class="n">${num(s.paid)}</td><td class="n">${num(s.bal)}</td><td><span class="pill ${s.cls}">${s.label}</span></td>
-    <td><button class="b sec sm" onclick="go('invoice',{id:'${i.id}'})">View / print</button></td></tr>`}).join('')}</tbody></table>`:'<div class="empty">No invoices yet.</div>'}</div>`;
+    <td style="white-space:nowrap"><button class="b sec sm" onclick="go('invoice',{id:'${i.id}'})">View / print</button> ${pqHas('inv:'+i.id)?'<span class="pill ok">in queue</span>':`<button class="b sec sm" onclick="pqAdd([{k:'inv',id:'${i.id}'}])">+ Queue</button>`}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">No invoices yet.</div>'}</div>`;
 }
 function vInvoiceNew(){
   const p=S.p;const[a,b]=monthRange(-1);
@@ -551,6 +552,7 @@ function invoiceDoc(inv){
 function vInvoice(){
   const inv=db.invoices.find(i=>i.id===S.p.id);if(!inv)return'<div class="empty">Invoice not found.</div>';
   return `<div class="toolbar no-print"><button class="b sec" onclick="go('invoices')">← Invoices</button><button class="b" onclick="print()">Print / Save as PDF</button>
+    ${pqHas('inv:'+inv.id)?`<button class="b sec" onclick="go('queue')">In print queue ✓</button>`:`<button class="b sec" onclick="pqAdd([{k:'inv',id:'${inv.id}'}])">+ Print queue</button>`}
     <button class="b sec" onclick="go('statement',{client:'${inv.clientId}',date:'${today()}'})">Statement for this client</button>
     <button class="b sec" onclick="editInv('${inv.id}')">Edit header</button><span class="sp"></span>
     <button class="b del" onclick="voidInv('${inv.id}')">Void invoice</button></div>${invoiceDoc(inv)}`;
@@ -601,9 +603,11 @@ function vStatements(){
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" ${p.full?'checked':''} onchange="S.p.full=this.checked"> Show full account history instead of only what is owed</label>
     <button class="b" onclick="go('statement',{client:S.p.client||'__all',date:S.p.date,full:!!S.p.full})">Preview statement</button>
   </div></div>
-  <div class="card" style="padding:0"><table class="t"><thead><tr><th>Client</th><th class="n">Current</th><th class="n">30 days</th><th class="n">60 days</th><th class="n">90+ days</th><th class="n">Amount due</th><th></th></tr></thead><tbody>
-  ${withBal.map(c=>{const a=aging(c.id,p.date);return `<tr><td>${esc(c.name)}</td>${a.map((x,i)=>`<td class="n ${i&&x>0?'warn':''}">${num(x)}</td>`).join('')}<td class="n"><b>${money(balance(c.id,p.date))}</b></td>
-    <td><button class="b sec sm" onclick="go('statement',{client:'${c.id}',date:S.p.date,full:!!S.p.full})">Statement</button></td></tr>`}).join('')||'<tr><td colspan="7" class="empty">No open balances as of this date.</td></tr>'}</tbody></table></div>`;
+  <div class="toolbar"><button class="b sec" onclick="stSelAdd()">+ Print queue (ticked)</button><button class="b sec" onclick="pqAdd(clientsSorted().filter(c=>balance(c.id,S.p.date)>=.005).map(c=>({k:'st',cid:c.id,date:S.p.date,full:!!S.p.full})))">+ Print queue (all with a balance)</button>
+   ${pqList().length?`<button class="b" onclick="go('queue')">Print Queue (${pqList().length}) →</button>`:''}</div>
+  <div class="card" style="padding:0"><table class="t"><thead><tr><th style="width:24px"><input type="checkbox" onchange="document.querySelectorAll('.sck').forEach(c=>c.checked=this.checked)"></th><th>Client</th><th class="n">Current</th><th class="n">30 days</th><th class="n">60 days</th><th class="n">90+ days</th><th class="n">Amount due</th><th></th></tr></thead><tbody>
+  ${withBal.map(c=>{const a=aging(c.id,p.date);return `<tr><td><input type="checkbox" class="sck" value="${c.id}"></td><td>${esc(c.name)}</td>${a.map((x,i)=>`<td class="n ${i&&x>0?'warn':''}">${num(x)}</td>`).join('')}<td class="n"><b>${money(balance(c.id,p.date))}</b></td>
+    <td style="white-space:nowrap"><button class="b sec sm" onclick="go('statement',{client:'${c.id}',date:S.p.date,full:!!S.p.full})">Statement</button> ${pqHas('st:'+c.id)?'<span class="pill ok">in queue</span>':`<button class="b sec sm" onclick="pqAdd([{k:'st',cid:'${c.id}',date:S.p.date,full:!!S.p.full}])">+ Queue</button>`}</td></tr>`}).join('')||'<tr><td colspan="8" class="empty">No open balances as of this date.</td></tr>'}</tbody></table></div>`;
 }
 // Default statement lists only what is still owed: each unpaid (or partly paid) charge, oldest first.
 function statementDoc(cid,date,full){
@@ -634,10 +638,52 @@ function vStatement(){
   const ids=cid==='__all'?clientsSorted().filter(c=>balance(c.id,date)>=.005).map(c=>c.id):[cid];
   const enclose=cid!=='__all'?db.invoices.filter(i=>i.clientId===cid&&invStatus(i).bal>0&&i.date<=date).sort(byDate):[];
   return `<div class="toolbar no-print"><button class="b sec" onclick="go('statements',{client:'${cid}',date:'${date}',full:${!!full}})">← Statements</button><button class="b" onclick="print()">Print / Save as PDF</button>
+   <button class="b sec" onclick="pqAdd(${JSON.stringify(cid==='__all'?'ALL':cid).replace(/"/g,"'")}==='ALL'?clientsSorted().filter(c=>balance(c.id,'${date}')>=.005).map(c=>({k:'st',cid:c.id,date:'${date}',full:${!!full}})):[{k:'st',cid:'${cid}',date:'${date}',full:${!!full},encl:!!S.p.encl}])">+ Print queue</button>
    ${enclose.length?`<label class="muted"><input type="checkbox" id="encl" onchange="S.p.encl=this.checked;render()" ${S.p.encl?'checked':''}> Print open invoices after the statement (${enclose.length})</label>`:''}</div>
   ${ids.length?ids.map(id=>statementDoc(id,date,full)).join(''):'<div class="empty">No clients with a balance.</div>'}
   ${S.p.encl?enclose.map(invoiceDoc).join(''):''}`;
 }
+
+
+/* =================== PRINT QUEUE (invoices & statements, 8.5" x 11") =================== */
+const pqKey=q=>q.k==='inv'?'inv:'+q.id:'st:'+q.cid;
+function pqList(){return(db.pq||(db.pq=[])).filter(q=>q.k==='inv'?db.invoices.some(i=>i.id===q.id):db.clients.some(c=>c.id===q.cid))}
+function pqHas(k){return pqList().some(q=>pqKey(q)===k)}
+function pqAdd(items,quiet){db.pq=pqList();let n=0;items.forEach(q=>{if(!pqHas(pqKey(q))){db.pq.push(q);n++}});save();render();
+  if(!quiet)toast(n?`${n} added to the print queue (${db.pq.length} total)`:'Already in the print queue')}
+function pqRemove(i){db.pq=pqList();db.pq.splice(i,1);save();render()}
+function pqMove(i,d){db.pq=pqList();const j=i+d;if(j<0||j>=db.pq.length)return;[db.pq[i],db.pq[j]]=[db.pq[j],db.pq[i]];save();render()}
+function pqClear(){if(confirm('Empty the print queue?')){db.pq=[];save();render()}}
+function pqSet(i,k,v){db.pq=pqList();db.pq[i][k]=v;save();render()}
+function pqAllDates(v){if(!v)return;db.pq=pqList();db.pq.forEach(q=>{if(q.k==='st')q.date=v});save();render()}
+function toast(m){let t=$('#toast');if(!t){t=document.createElement('div');t.id='toast';t.className='no-print';t.style.cssText='position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#2f3a32;color:#fff;padding:10px 18px;border-radius:8px;z-index:30;font-size:14px;box-shadow:0 4px 18px rgba(0,0,0,.2)';document.body.appendChild(t)}
+  t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2600)}
+function pqDocs(){return pqList().map(q=>{
+  if(q.k==='inv'){const i=db.invoices.find(x=>x.id===q.id);return invoiceDoc(i)}
+  return statementDoc(q.cid,q.date||today(),!!q.full)+(q.encl?db.invoices.filter(i=>i.clientId===q.cid&&invStatus(i).bal>0&&i.date<=(q.date||today())).sort(byDate).map(invoiceDoc).join(''):'')})}
+function vQueue(){const L=pqList();
+  return `<h2>Print Queue</h2>
+  <p class="muted" style="margin-top:-6px">Add invoices and statements with the “+ Print queue” buttons on the Invoices and Statements pages, then print them all at once. Each one starts on a new 8.5" × 11" page.</p>
+  <div class="toolbar">${L.length?`<button class="b" onclick="go('pq-print')">Preview & print all (${L.length})</button>`:''}
+   <button class="b sec" onclick="go('invoices')">+ Add invoices</button><button class="b sec" onclick="go('statements')">+ Add statements</button>
+   ${L.some(q=>q.k==='st')?`<label style="flex-direction:row;align-items:center;gap:6px">Set every statement date to<input type="date" onchange="pqAllDates(this.value)"></label>`:''}
+   <span class="sp"></span>${L.length?`<button class="b del" onclick="pqClear()">Empty queue</button>`:''}</div>
+  <div class="card" style="padding:0">${L.length?`<table class="t"><thead><tr><th>#</th><th>Type</th><th>Client</th><th>Details</th><th class="n">Amount</th><th>Options</th><th></th></tr></thead><tbody>
+  ${L.map((q,i)=>{if(q.k==='inv'){const v=db.invoices.find(x=>x.id===q.id),s=invStatus(v);
+      return `<tr><td>${i+1}</td><td><span class="pill">Invoice</span></td><td>${esc(client(v.clientId).name)}</td><td>#${esc(v.number)} · ${fd(v.date)}</td><td class="n">${num(s.tot)}${s.bal>0&&s.bal<s.tot?` <span class="muted">(due ${num(s.bal)})</span>`:''}</td><td></td>
+      <td style="white-space:nowrap"><button class="b sec sm" onclick="pqMove(${i},-1)" title="Move up">↑</button> <button class="b sec sm" onclick="pqMove(${i},1)" title="Move down">↓</button> <button class="b del sm" onclick="pqRemove(${i})" title="Remove">✕</button></td></tr>`}
+    const d=q.date||today(),open=db.invoices.filter(x=>x.clientId===q.cid&&invStatus(x).bal>0&&x.date<=d).length;
+    return `<tr><td>${i+1}</td><td><span class="pill ok">Statement</span></td><td>${esc(client(q.cid).name)}</td><td><input type="date" value="${d}" onchange="pqSet(${i},'date',this.value)" title="Statement date"></td><td class="n">${money(balance(q.cid,d))} due</td>
+      <td style="font-size:12px"><label style="flex-direction:row;gap:4px;display:inline-flex"><input type="checkbox" ${q.full?'checked':''} onchange="pqSet(${i},'full',this.checked)">full history</label>
+      ${open?`<br><label style="flex-direction:row;gap:4px;display:inline-flex"><input type="checkbox" ${q.encl?'checked':''} onchange="pqSet(${i},'encl',this.checked)">add ${open} open invoice${open>1?'s':''} after it</label>`:''}</td>
+      <td style="white-space:nowrap"><button class="b sec sm" onclick="pqMove(${i},-1)">↑</button> <button class="b sec sm" onclick="pqMove(${i},1)">↓</button> <button class="b del sm" onclick="pqRemove(${i})">✕</button></td></tr>`}).join('')}</tbody></table>`:'<div class="empty">The print queue is empty.</div>'}</div>`}
+function vPqPrint(){const D=pqDocs();
+  return `<div class="toolbar no-print"><button class="b sec" onclick="go('queue')">← Print Queue</button><button class="b" onclick="print()">Print / Save as PDF (${D.length} document${D.length===1?'':'s'})</button>
+   <span class="muted">Each document starts on a new 8.5" × 11" page. In the print window choose Letter size, margins “Default”, and turn off “Headers and footers”.</span>
+   <span class="sp"></span><button class="b sec" onclick="if(confirm('Printed everything? Empty the print queue now?')){db.pq=[];save();go('queue')}">Done – empty queue</button></div>
+  ${D.join('')||'<div class="empty">The print queue is empty.</div>'}`}
+function invSelAdd(){const ids=[...document.querySelectorAll('.ick:checked')].map(c=>c.value);if(!ids.length)return alert('Tick the invoices to add first.');pqAdd(ids.map(id=>({k:'inv',id})))}
+function stSelAdd(){const ids=[...document.querySelectorAll('.sck:checked')].map(c=>c.value);if(!ids.length)return alert('Tick the clients to add first.');pqAdd(ids.map(cid=>({k:'st',cid,date:S.p.date||today(),full:!!S.p.full})))}
 
 /* =================== CLIENTS =================== */
 function clientForm(c={}){return `<form onsubmit="saveClient(event,'${c.id||''}')"><div class="row">
