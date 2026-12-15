@@ -138,7 +138,7 @@
 <body>
 <header class="app no-print">
   <div class="brand">Parvini Designs · Billing</div>
-  <nav id="nav"></nav><span style="flex:1"></span><span class="ghs" title="Program version" style="opacity:.75">v 12/15 · statements w/ payments</span><span id="ghStatus" class="ghs" style="display:none" onclick="go('settings')"></span><button id="lockBtn" class="lockbtn" style="display:none" onclick="lockNow()" title="Lock the program">Lock</button>
+  <nav id="nav"></nav><span style="flex:1"></span><span class="ghs" title="Program version 12/15" style="opacity:.6;font-size:11px">v12.15</span><span id="ghStatus" class="ghs" style="display:none" onclick="go('settings')"></span><button id="lockBtn" class="lockbtn" style="display:none" onclick="lockNow()" title="Lock the program">Lock</button>
 </header>
 <main id="view"></main>
 <div id="lock" class="overlay"></div><div id="modal" class="overlay" style="z-index:30"></div>
@@ -865,14 +865,19 @@ function clientForm(c={}){return `<form onsubmit="saveClient(event,'${c.id||''}'
   <p class="muted" style="font-size:12px;margin:6px 0 0">Opening balance = what the client owed before you started using this program (shows as "Balance forward").</p></form>`}
 function vClients(){
   const all=clientsSorted(),nh=all.filter(c=>c.active===false).length,show=S.p.showHidden,list=all.filter(c=>show||c.active!==false);
-  return `<h2>Clients</h2><div class="card"><h3 style="margin-top:0">Add client</h3>${clientForm()}</div>
-  <div class="toolbar"><span class="muted">${all.length-nh} shown${nh?` · ${nh} hidden`:''}. Tick <b>Hide</b> to take a client off your lists and dropdowns; their history is kept.</span><span class="sp"></span>
+  return `<h2>Clients</h2>
+  <div class="toolbar"><button class="b" onclick="clientDlg()">+ Add client</button><span class="muted">${all.length-nh} shown${nh?` · ${nh} hidden`:''}. Tick <b>Hide</b> to take a client off your lists and dropdowns; their history is kept.</span><span class="sp"></span>
    ${nh?`<label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${show?'checked':''} onchange="S.p.showHidden=this.checked;render()"> Show hidden clients</label>`:''}</div>
-  <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th style="width:40px">Hide</th><th>Client</th><th>Address</th><th class="n">Rate</th><th class="n">Total hours</th><th class="n">Total billed</th><th class="n">Total paid</th><th class="n">Balance</th></tr></thead><tbody>
+  <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th style="width:40px">Hide</th><th>Client</th><th>Address</th><th class="n">Rate</th><th class="n">Total hours</th><th class="n">Total billed</th><th class="n">Total paid</th><th class="n">Balance</th><th></th></tr></thead><tbody>
   ${list.map(c=>{const E=db.entries.filter(e=>e.clientId===c.id);return `<tr style="${c.active===false?'opacity:.55':''}"><td><input type="checkbox" title="Hide this client" ${c.active===false?'checked':''} onchange="hideClient('${c.id}',this.checked)"></td><td><button class="link" onclick="go('client',{id:'${c.id}'})">${esc(c.name)}</button> ${c.active===false?'<span class="pill">hidden</span>':''}</td><td class="muted">${esc((c.address||'').replace(/\n/g,', '))}</td>
    <td class="n">${num(c.rate||db.settings.rate)}</td><td class="n">${hrs(sumH(E.filter(e=>e.type==='labor'),e=>e.qty))}</td><td class="n">${num(sum(db.invoices.filter(i=>i.clientId===c.id),invTotal))}</td>
-   <td class="n">${num(sum(db.payments.filter(p=>p.clientId===c.id),p=>p.amount))}</td><td class="n"><b>${money(balance(c.id))}</b></td></tr>`}).join('')}</tbody></table>`:'<div class="empty">No clients yet.</div>'}</div>`;
+   <td class="n">${num(sum(db.payments.filter(p=>p.clientId===c.id),p=>p.amount))}</td><td class="n"><b>${money(balance(c.id))}</b></td><td><button class="b sec sm" onclick="clientDlg('${c.id}')">Edit</button></td></tr>`}).join('')}</tbody></table>`:'<div class="empty">No clients yet.</div>'}</div>`;
 }
+// Edit (or add) a client in a pop-up form
+function clientDlg(id){const c=id?db.clients.find(x=>x.id===id):{};const M=$('#modal');
+  M.innerHTML=`<div class="lockcard" style="max-width:820px;max-height:92vh;overflow:auto"><div style="display:flex;align-items:center;margin-bottom:12px"><h3 style="margin:0">${id?'Edit client: '+esc(c.name):'Add client'}</h3><span class="sp"></span><button class="b sec sm" onclick="closeModal()">✕ Close</button></div>
+   ${clientForm(c)}${id?`<p class="muted" style="font-size:12px;margin:10px 0 0">Changing the name or address changes it on every invoice and statement, including ones you reprint.</p>`:''}</div>`;
+  M.style.display='flex';const n=M.querySelector('input[name=name]');n&&n.focus()}
 function hideClient(id,h){const c=db.clients.find(x=>x.id===id);
   if(h&&balance(id)>.005&&!confirm(`${c.name} still owes ${money(balance(id))}. Hide anyway? (They will still appear on the Dashboard and Statements until paid.)`))return render();
   c.active=!h;save();render()}
@@ -880,6 +885,9 @@ function saveClient(ev,id){ev.preventDefault();const f=ev.target;
   const d={name:f.name.value.trim(),rate:+f.rate.value||db.settings.rate,phone:f.phone.value,email:f.email.value,address:f.address.value.trim(),project:f.project.value,
     openingBalance:r2(f.openingBalance.value),openingDate:f.openingDate.value,active:!f.hidden.checked,notes:f.notes.value};
   if(d.openingBalance&&!d.openingDate)return alert('Enter the "as of" date for the opening balance.');
+  if(!d.name)return alert('Enter a name.');
+  if(db.clients.some(c=>c.id!==id&&c.name.trim().toLowerCase()===d.name.toLowerCase())&&!confirm(`There is already a client named ${d.name}. Save anyway?`))return;
+  if($('#modal').style.display==='flex')closeModal();
   if(id){const c=db.clients.find(c=>c.id===id),old=c.rate;Object.assign(c,d);
     if(old!==d.rate){const U=db.entries.filter(e=>e.clientId===id&&isUnb(e)&&e.type==='labor'&&e.rate!==d.rate);
       if(U.length&&confirm(`Hourly rate changed to ${money(d.rate)}.\n\nAlso change the ${U.length} unbilled time entr${U.length===1?'y':'ies'} for ${d.name} to ${money(d.rate)}/hr?\n(${money(sum(U,e=>e.amount))} → ${money(sum(U,e=>r2(e.qty*d.rate)))})\n\nInvoices already made are not changed here; open an invoice and use "Change hourly rate…" for that.`))
@@ -894,7 +902,7 @@ function vClient(){
   const months={};E.forEach(e=>{const m=e.date.slice(0,7);months[m]=months[m]||{h:0,amt:0,un:0};if(e.type==='labor')months[m].h+=e.qty;months[m].amt+=e.amount;if(isUnb(e))months[m].un+=e.amount});
   return `<div class="toolbar"><button class="b sec" onclick="go('clients')">← Clients</button><h2 style="margin:0 10px">${esc(c.name)}</h2><span class="sp"></span>
     <button class="b sec" onclick="go('time',{client:'${c.id}'})">Log time</button><button class="b sec" onclick="go('invoice-new',{client:'${c.id}'})">New invoice</button>
-    <button class="b sec" onclick="go('payments',{client:'${c.id}'})">Record payment</button><button class="b" onclick="go('statement',{client:'${c.id}',date:today()})">Statement</button></div>
+    <button class="b sec" onclick="go('payments',{client:'${c.id}'})">Record payment</button><button class="b" onclick="go('statement',{client:'${c.id}',date:today()})">Statement</button><button class="b sec" onclick="clientDlg('${c.id}')">✎ Edit client</button></div>
   <div class="kpis"><div class="kpi"><div class="l">Balance</div><div class="v">${money(balance(c.id))}</div></div>
    <div class="kpi"><div class="l">Past due 30+</div><div class="v ${a[1]+a[2]+a[3]>0?'warn':''}">${money(a[1]+a[2]+a[3])}</div></div>
    <div class="kpi"><div class="l">Unbilled</div><div class="v">${money(sum(E.filter(isUnb),e=>e.amount))}</div></div>
