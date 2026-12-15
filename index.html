@@ -633,9 +633,20 @@ function vInvoice(){
   return `<div class="toolbar no-print"><button class="b sec" onclick="go('invoices')">← Invoices</button><button class="b" onclick="print()">Print / Save as PDF</button><label class="muted" style="flex-direction:row;align-items:center;gap:6px;display:inline-flex">Design<select onchange="setDocStyle(this.value)"><option value="letterhead" ${lhStyle()?'selected':''}>Letterhead</option><option value="classic" ${lhStyle()?'':'selected'}>Classic</option></select></label>
     ${pqHas('inv:'+inv.id)?`<button class="b sec" onclick="go('queue')">In print queue ✓</button>`:`<button class="b sec" onclick="pqAdd([{k:'inv',id:'${inv.id}'}])">+ Print queue</button>`}
     <button class="b sec" onclick="go('statement',{client:'${inv.clientId}',date:'${today()}'})">Statement for this client</button>
-    <button class="b sec" onclick="editInv('${inv.id}')">Edit header</button><span class="sp"></span>
+    <button class="b sec" onclick="editInv('${inv.id}')">Edit header</button><button class="b sec" onclick="invRate('${inv.id}')">Change hourly rate…</button><span class="sp"></span>
     <button class="b del" onclick="voidInv('${inv.id}')">Void invoice</button></div>${invoiceDoc(inv)}`;
 }
+// Re-price every hourly (labor) line on an invoice at a new rate; each change goes in the Time Log change history.
+function invRate(id){const i=db.invoices.find(x=>x.id===id),c=client(i.clientId),E=invEntries(i).filter(e=>e.type==='labor');
+  if(!E.length)return alert('This invoice has no hourly lines.');
+  const rates=[...new Set(E.map(e=>e.rate))];
+  const v=prompt(`Invoice #${i.number} for ${c.name}\nHourly lines now at: ${rates.map(r=>money(r)).join(', ')}\n\nNew hourly rate for all ${E.length} hourly lines:`,c.rate||db.settings.rate);if(v===null)return;
+  const r=r2(String(v).replace(/[$,]/g,''));if(!(r>0))return alert('Enter a rate like 175.');
+  const before=invTotal(i),delta=sum(E,e=>r2(e.qty*r)-e.amount);
+  if(!confirm(`Change ${E.length} hourly lines on invoice #${i.number} to ${money(r)}/hr?\n\nInvoice total: ${money(before)} → ${money(r2(before+delta))}`))return;
+  E.forEach(e=>{const b={...e};e.rate=r;e.amount=r2(e.qty*r);e.mod=Date.now();logT('edit',b,e,{inv:i.number})});
+  if(c.rate!==r&&confirm(`Also set ${c.name}'s hourly rate to ${money(r)} for future time entries? (now ${money(c.rate||db.settings.rate)})`))c.rate=r;
+  save();render();toast(`Invoice #${i.number} now ${money(invTotal(i))}`)}
 function editInv(id){const i=db.invoices.find(x=>x.id===id);
   const n=prompt('Invoice #',i.number);if(n===null)return;const d=prompt('Invoice date (YYYY-MM-DD)',i.date);if(d===null)return;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return alert('Date must look like 2026-10-31');
@@ -869,7 +880,11 @@ function saveClient(ev,id){ev.preventDefault();const f=ev.target;
   const d={name:f.name.value.trim(),rate:+f.rate.value||db.settings.rate,phone:f.phone.value,email:f.email.value,address:f.address.value.trim(),project:f.project.value,
     openingBalance:r2(f.openingBalance.value),openingDate:f.openingDate.value,active:!f.hidden.checked,notes:f.notes.value};
   if(d.openingBalance&&!d.openingDate)return alert('Enter the "as of" date for the opening balance.');
-  if(id){Object.assign(db.clients.find(c=>c.id===id),d);save();render()}else{const c={id:uid(),...d};db.clients.push(c);save();go('client',{id:c.id})}}
+  if(id){const c=db.clients.find(c=>c.id===id),old=c.rate;Object.assign(c,d);
+    if(old!==d.rate){const U=db.entries.filter(e=>e.clientId===id&&isUnb(e)&&e.type==='labor'&&e.rate!==d.rate);
+      if(U.length&&confirm(`Hourly rate changed to ${money(d.rate)}.\n\nAlso change the ${U.length} unbilled time entr${U.length===1?'y':'ies'} for ${d.name} to ${money(d.rate)}/hr?\n(${money(sum(U,e=>e.amount))} → ${money(sum(U,e=>r2(e.qty*d.rate)))})\n\nInvoices already made are not changed here; open an invoice and use "Change hourly rate…" for that.`))
+        U.forEach(e=>{const b={...e};e.rate=d.rate;e.amount=r2(e.qty*d.rate);e.mod=Date.now();logT('edit',b,e)})}
+    save();render()}else{const c={id:uid(),...d};db.clients.push(c);save();go('client',{id:c.id})}}
 function delClient(id){
   if(db.entries.some(e=>e.clientId===id)||db.invoices.some(i=>i.clientId===id)||db.payments.some(p=>p.clientId===id))return alert('This client has history. Mark them inactive instead of deleting.');
   if(confirm('Delete this client?')){db.clients=db.clients.filter(c=>c.id!==id);save();go('clients')}}
