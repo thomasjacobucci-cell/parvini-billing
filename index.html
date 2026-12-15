@@ -40,7 +40,7 @@
   .kpi .v{font-size:24px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
   .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:10px;background:#eef0f2;color:var(--mute)}
   .pill.ok{background:#e3f0e5;color:var(--ok)} .pill.due{background:#f7e6e2;color:var(--warn)} .pill.part{background:#fbf1d9;color:#86610d}
-  .muted{color:var(--mute)} .warn{color:var(--warn)}
+  .muted{color:var(--mute)} .warn{color:var(--warn)} .ok{color:var(--ok)}
   .banner{background:#fbf1d9;border:1px solid #ecd9a6;padding:10px 14px;border-radius:8px;margin-bottom:14px}
   .toolbar{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center}
   .sp{flex:1}
@@ -256,6 +256,7 @@ function render(){if(!ckey)return;
   const V={queue:vQueue,'pq-print':vPqPrint,history:vHistory,expenses:vExpenses,pl:vPL,dash:vDash,time:vTime,import:vImport,invoices:vInvoices,'invoice-new':vInvoiceNew,invoice:vInvoice,payments:vPayments,statements:vStatements,statement:vStatement,clients:vClients,client:vClient,reports:vReports,settings:vSettings};
   $('#view').innerHTML=(V[S.v]||vDash)();pgInvoices();pgWrap();
   if(S.v==='time')timeFormSync(false);
+  if(S.v==='payments')pbalAfter();
   if(S.v==='invoice-new')invCandidates();
 }
 
@@ -601,24 +602,51 @@ function voidInv(id){if(!confirm('Void this invoice? Its time entries go back to
 const METHODS=['Zelle','Check','Cash','Credit Card','ACH','Venmo','Other','Credit/Adjustment'];
 function vPayments(){
   const e=editPayment?db.payments.find(x=>x.id===editPayment):null;const fc=S.p.fClient||'';
-  const pc=e?e.clientId:(S.p.client||'');
+  const pc=e?e.clientId:(S.p.client||''),dr=S.p.draft||{};
   const list=db.payments.filter(x=>!fc||x.clientId===fc).sort((a,b)=>byDate(b,a));
   return `<h2>Payments</h2><div class="card"><form onsubmit="savePayment(event)"><div class="row">
-    <label>Client<select name="clientId" required onchange="S.p.client=this.value;$('#pbal').textContent=this.value?'Current balance: '+money(balance(this.value)):''">${clientOpts(pc)}</select></label>
-    <label>Date received<input type="date" name="date" required value="${e?e.date:today()}"></label>
-    <label>Amount<input type="number" name="amount" step="0.01" required value="${e?e.amount:''}" style="width:120px"></label>
-    <label>Method<select name="method">${METHODS.map(m=>`<option ${e&&e.method===m?'selected':''}>${m}</option>`).join('')}</select></label>
-    <label>Check / ref #<input name="ref" value="${esc(e?e.ref:'')}" style="width:110px"></label>
-    <label style="flex:1">Note<input name="note" value="${esc(e?e.note:'')}"></label>
+    <label>Client<select name="clientId" required onchange="payClient(this)">${clientOpts(pc)}</select></label>
+    <label>Date received<input type="date" name="date" required value="${e?e.date:(dr.date||today())}"></label>
+    <label>Amount<input type="number" name="amount" step="0.01" required value="${e?e.amount:(dr.amount||'')}" style="width:120px" oninput="pbalAfter()"></label>
+    <label>Method<select name="method">${METHODS.map(m=>`<option ${(e?e.method:dr.method)===m?'selected':''}>${m}</option>`).join('')}</select></label>
+    <label>Check / ref #<input name="ref" value="${esc(e?e.ref:(dr.ref||''))}" style="width:110px"></label>
+    <label style="flex:1">Note<input name="note" value="${esc(e?e.note:(dr.note||''))}"></label>
     <button class="b">${e?'Save changes':'Record payment'}</button>${e?`<button type="button" class="b sec" onclick="editPayment=null;render()">Cancel</button>`:''}
-  </div><p class="muted" id="pbal" style="margin:8px 0 0">${pc?'Current balance: '+money(balance(pc)):''}</p>
+  </div><div id="pbal">${pbalHtml(pc)}</div>
   <p class="muted" style="margin:4px 0 0;font-size:12px">Payments are applied to the client's oldest open charges first. Use "Credit/Adjustment" for discounts or write-offs.</p></form></div>
-  <div class="toolbar"><select onchange="S.p.fClient=this.value;render()">${clientOpts(fc,'All clients')}</select></div>
+  <div class="toolbar"><select onchange="S.p.fClient=this.value;render()">${clientOpts(fc,'All clients')}</select>${fc?`<span class="muted">Showing ${esc(client(fc).name)}'s payments · balance due ${money(balance(fc))}</span> <button class="link" onclick="S.p.fClient='';render()">show all clients</button>`:''}</div>
   <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th>Date</th><th>Client</th><th>Method</th><th>Ref #</th><th>Note</th><th class="n">Amount</th><th></th></tr></thead><tbody>
   ${list.map(x=>`<tr><td>${fd(x.date)}</td><td>${esc(client(x.clientId).name)}</td><td>${esc(x.method)}</td><td>${esc(x.ref)}</td><td>${esc(x.note)}</td><td class="n">${num(x.amount)}</td>
     <td style="white-space:nowrap"><button class="b sec sm" onclick="editPayment='${x.id}';render()">Edit</button> <button class="b del sm" onclick="delPayment('${x.id}')">✕</button></td></tr>`).join('')}</tbody>
   <tfoot><tr><td colspan="5">Total</td><td class="n">${num(sum(list,x=>x.amount))}</td><td></td></tr></tfoot></table>`:'<div class="empty">No payments recorded.</div>'}</div>`;
 }
+// Balance panel for the client chosen in the payment form
+function pbalHtml(cid){if(!cid)return'';const c=client(cid),bal=balance(cid),a=aging(cid,today());
+  const open=db.invoices.filter(i=>i.clientId===cid&&invStatus(i).bal>=.005).sort(byDate);
+  const last=db.payments.filter(x=>x.clientId===cid&&x.id!==editPayment).sort((x,y)=>byDate(y,x))[0];
+  return `<div style="margin-top:12px;border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:#fafbfa">
+   <div style="display:flex;gap:28px;align-items:flex-end;flex-wrap:wrap">
+    <div><div class="muted" style="font-size:12px">${esc(c.name)} · balance due today</div><div style="font-size:24px;font-weight:600" class="${bal>=.005?'warn':''}">${bal<=-.005?'Credit '+money(-bal):money(bal)}</div></div>
+    ${['Current','30 days','60 days','90+ days'].map((l,i)=>`<div><div class="muted" style="font-size:12px">${l}</div><div class="${i&&a[i]>0?'warn':''}">${num(a[i])}</div></div>`).join('')}
+    <div><div class="muted" style="font-size:12px">After this payment</div><div id="pafter" style="font-size:18px;font-weight:600">—</div></div>
+    <span class="sp"></span>
+    <div class="muted" style="font-size:12px;text-align:right">${last?`Last payment: ${money(last.amount)} on ${fd(last.date)}${last.method?' ('+esc(last.method)+(last.ref?' #'+esc(last.ref):'')+')':''}`:'No payments yet'}<br>
+     <button type="button" class="link" onclick="go('client',{id:'${cid}'})">open client account</button> · <button type="button" class="link" onclick="go('statement',{client:'${cid}',date:today()})">statement</button></div></div>
+   ${open.length?`<table class="t" style="margin-top:10px;background:#fff"><thead><tr><th>Open invoice</th><th>Date</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Still owed</th><th></th></tr></thead><tbody>
+    ${open.map(i=>{const st=invStatus(i);return `<tr><td><button type="button" class="link" onclick="go('invoice',{id:'${i.id}'})">#${esc(i.number)}</button></td><td>${fd(i.date)}</td><td class="n">${num(st.tot)}</td><td class="n">${num(st.paid)}</td><td class="n"><b>${num(st.bal)}</b></td>
+     <td><button type="button" class="b sec sm" onclick="pbalFill(${st.bal},'Inv #${esc(i.number).replace(/'/g,'')}')">Pay this</button></td></tr>`}).join('')}</tbody>
+    ${open.length>1||bal-sum(open,i=>invStatus(i).bal)>=.005?`<tfoot><tr><td colspan="4">Total balance</td><td class="n"><b>${num(bal)}</b></td><td><button type="button" class="b sm" onclick="pbalFill(${r2(bal)},'')">Pay all</button></td></tr></tfoot>`:''}</table>`
+   :bal>=.005?`<p style="margin:10px 0 0">No open invoices; the balance is from earlier charges. <button type="button" class="b sm" onclick="pbalFill(${r2(bal)},'')">Pay all</button></p>`:''}
+</div>`}
+// choosing a client in the form also shows only that client's payments below; typed values are kept
+function payClient(sel){const f=sel.form;S.p.draft={date:f.date.value,amount:f.amount.value,method:f.method.value,ref:f.ref.value,note:f.note.value};
+  S.p.client=sel.value;S.p.fClient=sel.value;render();delete S.p.draft;const g=document.querySelector('#view form');g&&g.amount.focus()}
+function pbalUpd(){const f=document.querySelector('#view form');$('#pbal').innerHTML=pbalHtml(f.clientId.value);pbalAfter()}
+function pbalAfter(){const f=document.querySelector('#view form'),el=$('#pafter');if(!el)return;const cid=f.clientId.value;
+  const was=editPayment?((db.payments.find(x=>x.id===editPayment)||{}).amount||0):0,amt=+f.amount.value||0;
+  if(!f.amount.value){el.textContent='—';el.className='';return}
+  const left=r2(balance(cid)+was-amt);el.textContent=left<=-.005?'Credit '+money(-left):money(left);el.className=left>=.005?'warn':left<=-.005?'':'ok'}
+function pbalFill(v,note){const f=document.querySelector('#view form');f.amount.value=v.toFixed(2);if(note&&!f.note.value)f.note.value=note;pbalAfter();f.amount.focus()}
 function savePayment(ev){ev.preventDefault();const f=ev.target;
   const d={clientId:f.clientId.value,date:f.date.value,amount:r2(f.amount.value),method:f.method.value,ref:f.ref.value.trim(),note:f.note.value.trim()};
   if(editPayment){Object.assign(db.payments.find(x=>x.id===editPayment),d);editPayment=null}else db.payments.push({id:uid(),...d});
