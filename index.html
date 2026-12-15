@@ -86,6 +86,8 @@
   .lh .aging div{flex:1;padding:8px 10px;text-align:right;border-right:1px solid var(--l)}.lh .aging div:last-child{border:0;background:var(--a);color:#fff}
   .lh .aging .lbl{display:block;text-align:right;margin-bottom:3px}.lh .aging div:last-child .lbl{color:#e8f1f5}
   .lh .aging b{font-size:13px;font-weight:600}
+  .lh .paid{margin-top:.2in;margin-left:auto;width:4.3in;background:var(--t);padding:8px 12px}
+  .lh .paid table{width:100%;border-collapse:collapse;font-size:11px}.lh .paid td{padding:2px 0}.lh .paid td.n{text-align:right;white-space:nowrap}.lh .paid tr.t td{border-top:1px solid #c9d9e1;padding-top:4px;font-weight:600}
   .lh .encl{display:inline-block;min-width:1.2in;border-bottom:1px solid #2b3338;height:16px}
   .lh .cont{font-family:'PD Garamond',Garamond,serif;font-size:13px;letter-spacing:.06em;color:var(--a);margin-bottom:8px;border-bottom:1px solid var(--l);padding-bottom:5px;display:block}
   .doc.lh .pgno{left:.5in;right:.5in;bottom:.28in;font-family:'PD Sans',Arial,sans-serif;font-size:8.5px;letter-spacing:.06em;color:#7a8a93;border-top:1px solid var(--l);padding-top:5px}
@@ -252,6 +254,9 @@ function allocate0(cid,asOf){
   L.filter(x=>x.amount>0).forEach(d=>{const use=Math.min(d.amount,credit);map[d.key]=r2(use);credit=r2(credit-use)});
   return{map,credit,L};
 }
+// Which payment paid which charge (same oldest-first rule): [{p:ledger payment line, key:charge key, amt}]
+function payApplied(cid,asOf){const L=ledger(cid).filter(x=>!asOf||x.date<=asOf),D=L.filter(x=>x.amount>0).map(x=>({key:x.key,left:x.amount})),out=[];let i=0;
+  L.filter(x=>x.amount<0).forEach(p=>{let m=-p.amount;while(m>.004&&i<D.length){const u=r2(Math.min(m,D[i].left));if(u>0)out.push({p,key:D[i].key,amt:u});D[i].left=r2(D[i].left-u);m=r2(m-u);if(D[i].left<.005)i++}});return out}
 // Aging buckets as of a date: [current, 30, 60, 90+]
 function aging(cid,asOf){
   const{map,credit,L}=allocate(cid,asOf);const b=[0,0,0,0];
@@ -716,7 +721,7 @@ function invoiceDocLH(inv){
    <table class="tot"><tr><td>Labor hours</td><td>${hrs(sumH(E.filter(e=>e.type==='labor'),e=>e.qty))}</td></tr><tr><td>Total</td><td>${money(st.tot)}</td></tr>
     <tr><td>Payments / credits</td><td>${money(-st.paid).replace('-$0.00','$0.00')}</td></tr><tr class="due"><td>Balance due</td><td>${money(st.bal)}</td></tr></table></div>
   </div>`}
-function statementDocLH(cid,date,L,a,due,ins){
+function statementDocLH(cid,date,L,a,due,ins,recent,pd){recent=recent||[];
   const s=db.settings,c=client(cid);
   return `<div class="doc inv lh" data-cont="${esc((s.name||'').toUpperCase()+'  ·  Statement  ·  '+c.name+'  ·  '+fd(date)+'  ·  continued')}" data-foot="${esc(lhFoot())}">
   ${lhHead()}
@@ -724,7 +729,8 @@ function statementDocLH(cid,date,L,a,due,ins){
    <table class="meta"><tr><td>Statement date</td><td>${fd(date)}</td></tr><tr class="due"><td>Amount due</td><td>${money(due)}</td></tr><tr><td>Amount enclosed</td><td><span class="encl"></span></td></tr></table></div>
   <table class="lines"><thead><tr><th style="width:.95in">Date</th><th>Transaction</th><th class="n" style="width:1.25in">Amount</th><th class="n" style="width:1.25in">Balance</th></tr></thead>
   <tbody>${L.map(x=>`<tr><td>${fd(x.date)}</td><td>${esc(x.desc)}</td><td class="n">${x.amount==null?'':num(x.amount)}</td><td class="n">${num(x.bal)}</td></tr>`).join('')||'<tr><td colspan="4" style="color:#7a8a93">Nothing owed as of this date.</td></tr>'}</tbody></table>
-  <div class="invfoot"><div class="aging">${['Current','30 days past due','60 days past due','90+ days past due'].map((l,i)=>`<div><span class="lbl">${l}</span><b>${num(a[i])}</b></div>`).join('')}<div><span class="lbl">Amount due</span><b>${money(due)}</b></div></div>
+  <div class="invfoot">${recent.length?`<div class="paid"><div class="lbl" style="margin-bottom:4px">Payments received · last ${pd} days · thank you</div><table>${recent.map(p=>`<tr><td>${fd(p.date)}</td><td>${esc(p.method||'')}${p.ref?' #'+esc(p.ref):''}${p.note&&!/QuickBooks/.test(p.note)?' · '+esc(p.note):''}</td><td class="n">${money(p.amount)}</td></tr>`).join('')}
+    ${recent.length>1?`<tr class="t"><td></td><td>Total received</td><td class="n">${money(sum(recent,p=>+p.amount))}</td></tr>`:''}</table></div>`:''}<div class="aging">${['Current','30 days past due','60 days past due','90+ days past due'].map((l,i)=>`<div><span class="lbl">${l}</span><b>${num(a[i])}</b></div>`).join('')}<div><span class="lbl">Amount due</span><b>${money(due)}</b></div></div>
   <div class="ft"><div class="note">${esc(s.stmtTerms)}${ins?`<br><span style="font-size:12px;color:#6b7a82">* Time sheet invoice${''} enclosed</span>`:''}</div>
    <div class="sign" style="margin-top:.3in"><span style="width:2.5in">Approved by: ${esc(s.signer)}</span><span style="width:1in">Date</span></div></div></div>
   </div>`}
@@ -737,6 +743,7 @@ function vStatements(){
     <label>Client<select onchange="S.p.client=this.value">${`<option value="__all">All clients with a balance (${withBal.length})</option>`}${clientsSorted().filter(c=>c.active!==false||balance(c.id)>=.005||c.id===p.client).map(c=>`<option value="${c.id}" ${c.id===p.client?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
     <label>Statement date<input type="date" value="${p.date}" onchange="S.p.date=this.value"></label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" ${p.full?'checked':''} onchange="S.p.full=this.checked"> Show full account history instead of only what is owed</label>
+    <label>List payments received in the last<select onchange="db.settings.stmtPayDays=+this.value;save()">${[[0,'(don\'t list)'],[30,'30 days'],[60,'60 days'],[90,'90 days'],[180,'6 months'],[365,'12 months']].map(([v,l])=>`<option value="${v}" ${+(db.settings.stmtPayDays??90)===v?'selected':''}>${l}</option>`).join('')}</select></label>
     <button class="b" onclick="go('statement',{client:S.p.client||'__all',date:S.p.date,full:!!S.p.full})">Preview statement</button>
   </div></div>
   <div class="toolbar"><button class="b sec" onclick="stSelAdd()">+ Print queue (ticked)</button><button class="b sec" onclick="pqAdd(clientsSorted().filter(c=>balance(c.id,S.p.date)>=.005).map(c=>({k:'st',cid:c.id,date:S.p.date,full:!!S.p.full})))">+ Print queue (all with a balance)</button>
@@ -749,12 +756,16 @@ function vStatements(){
 function statementDoc(cid,date,full){
   const s=db.settings,c=client(cid),A=allocate(cid,date);let L;
   if(full)L=A.L;
-  else{let bal=0;L=A.L.filter(x=>x.amount>0).map(x=>{const open=r2(x.amount-(A.map[x.key]||0));if(open<.005)return null;bal=r2(bal+open);
-      return{date:x.date,kind:x.kind,desc:x.desc+(open<x.amount-.004?` (invoiced ${num(x.amount)}, paid ${num(x.amount-open)})`:''),amount:open,bal}}).filter(Boolean);
+  else{let bal=0;const PA=payApplied(cid,date);L=[];
+    A.L.filter(x=>x.amount>0).forEach(x=>{const open=r2(x.amount-(A.map[x.key]||0));if(open<.005)return;
+      bal=r2(bal+x.amount);L.push({date:x.date,kind:x.kind,desc:x.desc,amount:x.amount,bal});
+      PA.filter(a=>a.key===x.key).forEach(a=>{bal=r2(bal-a.amt);const pp=a.p.ref||{};L.push({date:a.p.date,kind:'pmt',desc:`Payment received – ${pp.method||''}${pp.ref?' #'+pp.ref:''}${a.amt<(-a.p.amount)-.004?` (${num(a.amt)} of ${num(-a.p.amount)} applied here)`:''}`,amount:-a.amt,bal})})});
     if(A.credit>.005)L.push({date,desc:'Unapplied credit',amount:-A.credit,bal:r2((L.length?L[L.length-1].bal:0)-A.credit)})}
   const a=aging(cid,date),due=balance(cid,date);
   const ins=(L.some(x=>x.kind==='inv'));
-  if(lhStyle())return statementDocLH(cid,date,L,a,due,ins);
+  const pd=+(s.stmtPayDays??90),from=new Date(new Date(date+'T12:00').getTime()-pd*864e5).toISOString().slice(0,10);
+  const recent=pd>0?db.payments.filter(p=>p.clientId===cid&&p.date>from&&p.date<=date&&+p.amount).sort(byDate):[];
+  if(lhStyle())return statementDocLH(cid,date,L,a,due,ins,full?[]:recent,pd);
   return `<div class="doc">
   <div class="top"><div class="biz" style="font-size:12px">${esc(s.name)}<br>${esc(s.addr1)}<br>${esc(s.addr2)}<br>${esc(s.phone)}<br>${esc(s.email)}</div>
     <div><h1>Statement</h1><table class="g" style="margin-left:auto;margin-right:.3in"><tr><th style="width:1.3in">Date</th></tr><tr><td style="text-align:center;padding:8px">${fd(date)}</td></tr></table></div></div>
@@ -763,6 +774,7 @@ function statementDoc(cid,date,full){
   <table class="g lines" style="margin-top:0"><thead><tr><th style="width:1.1in">Date</th><th>Transaction</th><th style="width:1.6in">Amount</th><th style="width:1.6in">Balance</th></tr></thead>
   <tbody>${L.map(x=>`<tr><td style="text-align:center">${fd(x.date)}</td><td>${esc(x.desc)}</td><td class="n">${x.amount==null?'':num(x.amount)}</td><td class="n">${num(x.bal)}</td></tr>`).join('')}
   <tr><td style="height:${Math.max(.4,2.8-L.length*.17)}in"></td><td></td><td></td><td></td></tr></tbody></table>
+  ${!full&&recent.length?`<table class="g" style="margin:0 0 .15in auto;width:4.2in"><tr><th colspan="3" style="text-align:left">Payments received – last ${pd} days – thank you</th></tr>${recent.map(p=>`<tr><td style="width:1in;text-align:center">${fd(p.date)}</td><td>${esc(p.method||'')}${p.ref?' #'+esc(p.ref):''}</td><td style="text-align:right;width:1.1in">${num(p.amount)}</td></tr>`).join('')}</table>`:''}
   <table class="g" style="margin:0 0 0 auto;width:7in"><tr><th>Current</th><th>30 DAYS PAST DUE</th><th>60 DAYS PAST DUE</th><th>90 DAYS PAST DUE</th><th>Amount Due</th></tr>
     <tr>${a.map(x=>`<td style="text-align:center;padding:10px">${num(x)}</td>`).join('')}<td style="text-align:center">${money(due)}</td></tr></table>
   <div class="top" style="margin-top:.35in;gap:.5in">${ins?`<div class="g" style="border:1px solid #000;padding:14px;flex:1;text-align:center;font-size:14px">*Time sheet invoice enclosed</div>`:''}
