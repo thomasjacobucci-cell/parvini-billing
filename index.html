@@ -604,7 +604,7 @@ function vPayments(){
   const e=editPayment?db.payments.find(x=>x.id===editPayment):null;const fc=S.p.fClient||'';
   const pc=e?e.clientId:(S.p.client||''),dr=S.p.draft||{};
   const list=db.payments.filter(x=>!fc||x.clientId===fc).sort((a,b)=>byDate(b,a));
-  return `<h2>Payments</h2><div class="card"><form onsubmit="savePayment(event)"><div class="row">
+  return `<h2>Payments</h2><div class="card" id="payForm" ${e?'style="border:2px solid var(--acc);box-shadow:0 0 0 4px #e3ece5"':''}>${e?`<div style="font-weight:600;margin-bottom:10px">✎ Editing payment from ${esc(client(e.clientId).name)} · ${fd(e.date)} · ${money(e.amount)}. Change it below, then click <i>Save changes</i>.</div>`:''}<form onsubmit="savePayment(event)"><div class="row">
     <label>Client<select name="clientId" required onchange="payClient(this)">${clientOpts(pc)}</select></label>
     <label>Date received<input type="date" name="date" required value="${e?e.date:(dr.date||today())}"></label>
     <label>Amount<input type="number" name="amount" step="0.01" required value="${e?e.amount:(dr.amount||'')}" style="width:120px" oninput="pbalAfter()"></label>
@@ -616,8 +616,8 @@ function vPayments(){
   <p class="muted" style="margin:4px 0 0;font-size:12px">Payments are applied to the client's oldest open charges first. Use "Credit/Adjustment" for discounts or write-offs.</p></form></div>
   <div class="toolbar"><select onchange="S.p.fClient=this.value;render()">${clientOpts(fc,'All clients')}</select>${fc?`<span class="muted">Showing ${esc(client(fc).name)}'s payments · balance due ${money(balance(fc))}</span> <button class="link" onclick="S.p.fClient='';render()">show all clients</button>`:''}</div>
   <div class="card" style="padding:0">${list.length?`<table class="t"><thead><tr><th>Date</th><th>Client</th><th>Method</th><th>Ref #</th><th>Note</th><th class="n">Amount</th><th></th></tr></thead><tbody>
-  ${list.map(x=>`<tr><td>${fd(x.date)}</td><td>${esc(client(x.clientId).name)}</td><td>${esc(x.method)}</td><td>${esc(x.ref)}</td><td>${esc(x.note)}</td><td class="n">${num(x.amount)}</td>
-    <td style="white-space:nowrap"><button class="b sec sm" onclick="editPayment='${x.id}';render()">Edit</button> <button class="b del sm" onclick="delPayment('${x.id}')">✕</button></td></tr>`).join('')}</tbody>
+  ${list.map(x=>`<tr ${x.id===editPayment?'style="background:#e3ece5"':''}><td>${fd(x.date)}</td><td>${esc(client(x.clientId).name)}</td><td>${esc(x.method)}</td><td>${esc(x.ref)}</td><td>${esc(x.note)}</td><td class="n">${num(x.amount)}</td>
+    <td style="white-space:nowrap"><button class="b sec sm" onclick="editPay('${x.id}')">Edit</button> <button class="b del sm" onclick="delPayment('${x.id}')">✕</button></td></tr>`).join('')}</tbody>
   <tfoot><tr><td colspan="5">Total</td><td class="n">${num(sum(list,x=>x.amount))}</td><td></td></tr></tfoot></table>`:'<div class="empty">No payments recorded.</div>'}</div>`;
 }
 // Balance panel for the client chosen in the payment form
@@ -647,6 +647,7 @@ function pbalAfter(){const f=document.querySelector('#view form'),el=$('#pafter'
   if(!f.amount.value){el.textContent='—';el.className='';return}
   const left=r2(balance(cid)+was-amt);el.textContent=left<=-.005?'Credit '+money(-left):money(left);el.className=left>=.005?'warn':left<=-.005?'':'ok'}
 function pbalFill(v,note){const f=document.querySelector('#view form');f.amount.value=v.toFixed(2);if(note&&!f.note.value)f.note.value=note;pbalAfter();f.amount.focus()}
+function editPay(id){editPayment=id;render();window.scrollTo({top:0,behavior:'smooth'});setTimeout(()=>{const f=document.querySelector('#payForm input[name=amount]');f&&f.focus()},250)}
 function savePayment(ev){ev.preventDefault();const f=ev.target;
   const d={clientId:f.clientId.value,date:f.date.value,amount:r2(f.amount.value),method:f.method.value,ref:f.ref.value.trim(),note:f.note.value.trim()};
   if(editPayment){Object.assign(db.payments.find(x=>x.id===editPayment),d);editPayment=null}else db.payments.push({id:uid(),...d});
